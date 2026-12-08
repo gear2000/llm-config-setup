@@ -24,9 +24,11 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -544,6 +546,115 @@ def test_a_never_started_closeout_raises_the_typed_liftoff_fault(
     with pytest.raises(recruiter.WorkerNeverStartedError, match="NEVER_STARTED"):
         watch.poll()
     assert _event(ledger, key, "sentinel-closeout")["outcome"] == "NEVER_STARTED"
+
+
+@pytest.fixture
+def started_quiet_worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A real worker process with a recorded first action and health record, printing
+    nothing: the state of a worker inside one long foreground command."""
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    _git_repo(worktree)
+    commit = _commit(worktree, "before-the-worker.txt")
+    ledger, order, key, manifest = _claimed_request(
+        tmp_path, monkeypatch, cwd=worktree
+    )
+    prompts: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        recruiter,
+        "_submit_agent_prompt",
+        lambda address, message, **kwargs: prompts.append((address, message)),
+    )
+    watch = _stalled_watch_with_worker_pane(ledger, order, key, manifest)
+    worker = subprocess.Popen(["sleep", "30"])
+    try:
+        recruiter.JobLedger._write_json(
+            ledger.request_dir(key) / "worker-health.json",
+            {
+                "healthy": True,
+                "agent_status": "working",
+                "pane_id": "worker-pane",
+                "process_pid": worker.pid,
+                "process_start_time": recruiter._process_start_time(worker.pid),
+                "attempt": 1,
+                "generation": 1,
+            },
+        )
+        yield ledger, order, key, watch, worker, commit, prompts
+    finally:
+        worker.kill()
+        worker.wait(timeout=3)
+
+
+def _record_first_action(ledger: Any, key: str, *, attempt: int = 1) -> None:
+    ledger._event(
+        key,
+        recruiter.FIRST_ACTION_EVENT,
+        signal="agent-status",
+        agent_status="working",
+        worker_pane="worker-pane",
+        attempt=attempt,
+    )
+
+
+@pytest.mark.parametrize("cites_existing_commit", [False, True])
+def test_a_never_started_closeout_over_a_started_live_worker_keeps_waiting(
+    started_quiet_worker: Any, cites_existing_commit: bool
+) -> None:
+    """A quiet worker is not an unstarted one. Python recorded the first action and the
+    worker process is live, so the closeout is rejected back to the Sentinel, every time
+    it is repeated. A citation proves only that a commit or file exists, so one that
+    checks out does not change that."""
+    ledger, order, key, watch, worker, commit, prompts = started_quiet_worker
+    _record_first_action(ledger, key)
+    claim = json.dumps(
+        _closeout(
+            order,
+            outcome="NEVER_STARTED",
+            bundle=None,
+            interpretation="no command or tool output in the pane",
+            citations=[commit] if cites_existing_commit else [],
+        )
+    )
+    for _ in range(2):
+        watch.closeout_path.write_text(claim)
+        assert watch.poll() is None
+        assert not watch.closeout_path.exists()
+
+    assert worker.poll() is None
+    closeout = _event(ledger, key, "sentinel-closeout")
+    assert closeout["corroborated_citations"] == (
+        [commit] if cites_existing_commit else []
+    )
+    rejections = [
+        item
+        for item in ledger.events(key)
+        if item["event"] == "sentinel-never-started-rejected"
+    ]
+    assert len({item["archived"] for item in rejections}) == 2
+    assert all(Path(item["archived"]).read_text() == claim for item in rejections)
+    assert [address for address, _ in prompts] == ["sentinel-address"] * 2
+    assert "Resume PULSE" in prompts[0][1]
+
+
+@pytest.mark.parametrize("missing", ["first-action", "this-attempt", "live-process"])
+def test_a_never_started_closeout_still_ends_the_wait_without_a_started_live_worker(
+    started_quiet_worker: Any, missing: str
+) -> None:
+    ledger, order, key, watch, worker, _commit_sha, prompts = started_quiet_worker
+    if missing == "this-attempt":
+        _record_first_action(ledger, key, attempt=2)
+    elif missing == "live-process":
+        _record_first_action(ledger, key)
+        worker.kill()
+        worker.wait(timeout=3)
+    watch.closeout_path.write_text(
+        json.dumps(_closeout(order, outcome="NEVER_STARTED", bundle=None))
+    )
+    with pytest.raises(recruiter.WorkerNeverStartedError, match="NEVER_STARTED"):
+        watch.poll()
+    assert "sentinel-never-started-rejected" not in _events(ledger, key)
+    assert not prompts
 
 
 def test_a_stalled_closeout_raises_with_progress_and_last_alive(
@@ -2244,6 +2355,203 @@ def test_drill_worker_dead_before_first_action_lands_never_started(
         "sentinel-pane",
     ]
     assert receipt["cleanup"]["verified_absent"] is True
+
+
+# The `herdr` program for one whole job, from its CLI side only (the pattern of
+# smoke_test.sh). Every hub function above it is real. Panes live in state.json, every
+# call is logged, and an unknown command is recorded so the test can reject it.
+_FAKE_HERDR = r"""
+import fcntl, json, os, sys
+from pathlib import Path
+
+root = Path(__file__).resolve().parent
+args = sys.argv[1:]
+if args == ["session", "list", "--json"]:
+    print(json.dumps({"sessions": [{"name": os.environ["HERDR_SESSION"], "running": True,
+                                    "socket_path": os.environ["HERDR_SOCKET_PATH"]}]}))
+    sys.exit(0)
+if args[:1] == ["--session"]:
+    args = args[2:]
+
+def fail(code):
+    print(json.dumps({"error": {"code": code, "message": code}}), file=sys.stderr)
+    sys.exit(1)
+
+def option(name):
+    return args[args.index(name) + 1]
+
+with (root / "lock").open("a") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    with (root / "calls.jsonl").open("a") as calls:
+        calls.write(json.dumps(args) + "\n")
+    state = json.loads((root / "state.json").read_text())
+    panes, head = state["panes"], " ".join(args[:2])
+    if head in ("pane split", "workspace create"):
+        name, workspace = ("worker", "w1") if head == "pane split" else ("sentinel", "w2")
+        pane = {"pane_id": name + "-pane", "terminal_id": name + "-terminal",
+                "workspace_id": workspace, "tab_id": workspace + ":t1",
+                "cwd": option("--cwd"), "agent_status": "unknown"}
+        panes[pane["pane_id"]] = pane
+        result = {"pane": pane, "root_pane": pane}
+    elif head == "agent start":
+        pane = panes[option("--pane")]
+        pane.update(agent=option("--kind"), name=args[2], agent_status="idle")
+        result = {"agent": pane}
+    elif head in ("agent get", "agent wait", "agent prompt"):
+        pane = next((p for p in panes.values() if p.get("name") == args[2]), None)
+        if pane is None:
+            fail("agent_not_found")
+        if head == "agent wait" and pane["agent_status"] == "working":
+            fail("timeout")  # the wait for idle, without spending its 120 seconds
+        if head == "agent prompt":
+            pane["agent_status"] = "working"
+        result = {"agent": pane}
+    elif head == "pane get":
+        if args[2] not in panes:
+            fail("pane_not_found")
+        result = {"pane": panes[args[2]]}
+    elif head == "pane process-info":
+        if option("--pane") not in panes:
+            fail("pane_not_found")
+        kind = panes[option("--pane")]["agent"]
+        result = {"process_info": {"foreground_processes": [
+            {"pid": state["pids"][kind], "name": kind, "argv": [kind], "cmdline": kind}]}}
+    elif head == "pane list":
+        result = {"panes": list(panes.values())}
+    elif head == "pane close":
+        panes.pop(args[2], None)
+        result = {}
+    elif head == "pane neighbor":
+        result = {"neighbor": {"layout": {"panes": [{}]}}}
+    elif head == "tab list":
+        result = {"tabs": [{"tab_id": "w1:t1", "label": "workers"}]}
+    elif head == "workspace list":
+        result = {"workspaces": []}
+    else:
+        (root / "unsupported").write_text(json.dumps(args))
+        fail("unsupported_by_this_fake")
+    (root / "state.json").write_text(json.dumps(state))
+print(json.dumps({"result": result}))
+"""
+
+
+def test_drill_quiet_working_worker_survives_never_started_and_finishes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Drill: the Sentinel calls a quiet, working worker NEVER_STARTED. The request stays
+    running, and the worker's own later bundle is what ends it: no repair prompt, no
+    salvage, no pane closed under the worker.
+
+    No hub function is replaced. The hub runs a `herdr` program that stands in for Herdr,
+    and the worker and Sentinel panes report two real processes."""
+    monkeypatch.undo()  # this job resolves its Herdr session for real
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "herdr").write_text(f"#!{sys.executable}\n{_FAKE_HERDR}")
+    (fake / "herdr").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("HERDR_SESSION", "quiet-worker-drill")
+    monkeypatch.setenv("HERDR_SOCKET_PATH", str(tmp_path / "herdr.sock"))
+    monkeypatch.setenv("UPAGENT_HUB_DIR", str(tmp_path / "hub"))
+    monkeypatch.setattr(recruiter, "STATE_FILE", tmp_path / "services.json")
+    monkeypatch.setattr(recruiter, "AGENT_WAIT_PANE_PROBE_SECONDS", 0.2)
+
+    worktree = tmp_path / "wt"
+    (worktree / ".claude" / "agents").mkdir(parents=True)
+    (worktree / ".claude" / "agents" / "backend.md").write_text("# Backend\n")
+    (worktree / "instructions.md").write_text("Do the stage.\n")
+    order = _order(
+        cwd=str(worktree),
+        instructions_path=str(worktree / "instructions.md"),
+        result_path=str(tmp_path / "public" / "result.json"),
+        timeout_ms=30_000,
+    )
+    roster_path = tmp_path / "upagent.yaml"
+    roster_path.write_text(
+        "harnesses:\n  claude: >-\n    claude --output {result_path}\n"
+        '    "Read {instructions_path} and perform the assigned work."\n'
+    )
+    ledger = recruiter.JobLedger()
+    key, _ = ledger.submit(order)
+
+    def calls(*head: str) -> list[list[str]]:
+        logged = (fake / "calls.jsonl").read_text().splitlines()
+        return [call for call in map(json.loads, logged) if call[: len(head)] == [*head]]
+
+    def wait_until(condition: Callable[[], bool], what: str) -> None:
+        deadline = time.monotonic() + 10
+        while not condition() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert condition(), f"{what} not reached; events: {_events(ledger, key)}"
+
+    worker_probe = ("pane", "process-info", "--pane", "worker-pane")
+    worker = subprocess.Popen(["sleep", "60"])
+    sentinel = subprocess.Popen(["sleep", "60"])
+    (fake / "state.json").write_text(
+        json.dumps(
+            {
+                "panes": {"1-1": {"pane_id": "1-1", "tab_id": "w1:t1"}},
+                "pids": {"claude": worker.pid, "pi": sentinel.pid},
+            }
+        )
+    )
+    outcome: list[int] = []
+    runner = threading.Thread(
+        target=lambda: outcome.append(recruiter.cmd_run_job(key, str(roster_path)))
+    )
+    runner.start()
+    try:
+        for name in ("worker-first-action", "sentinel-hired"):
+            wait_until(lambda: name in _events(ledger, key), name)
+        _pre_write_closeout(
+            ledger, key, order, 1, outcome="NEVER_STARTED", bundle=None
+        )
+        wait_until(
+            lambda: "sentinel-never-started-rejected" in _events(ledger, key),
+            "closeout rejection",
+        )
+        # The wait is still on: the hub goes on checking that the worker is there.
+        probes = len(calls(*worker_probe))
+        wait_until(
+            lambda: len(calls(*worker_probe)) >= probes + 2, "further worker checks"
+        )
+        assert runner.is_alive()
+        assert worker.poll() is None
+        assert calls("pane", "close") == []
+
+        start = next(call for call in calls("agent", "start") if "--output" in call)
+        staging = Path(start[start.index("--output") + 1])
+        staging.write_text(
+            json.dumps(
+                {
+                    "order_id": order["order_id"],
+                    "verdict": "passed",
+                    "reason": "did the work",
+                    "full_log": "worker-session",
+                }
+            )
+        )
+        _pre_write_closeout(ledger, key, order, 1, bundle=str(staging))
+    finally:
+        runner.join(timeout=30)
+        for process in (worker, sentinel):
+            process.kill()
+            process.wait(timeout=3)
+    assert not runner.is_alive()
+
+    assert outcome == [0]
+    assert ledger.completed_receipt(key, order)["verdict"] == "passed"
+    assert "completion-artifact-invalid" not in _events(ledger, key)
+    worker_name, sentinel_name = (call[2] for call in calls("agent", "start"))
+    prompts = [(call[2], call[3]) for call in calls("agent", "prompt")]
+    assert [name for name, _ in prompts] == [worker_name, sentinel_name, sentinel_name]
+    assert "Resume PULSE" in prompts[-1][1]
+    assert [call[2] for call in calls("pane", "close")] == [
+        "worker-pane",
+        "sentinel-pane",
+    ]
+    assert not (fake / "unsupported").exists()
 
 
 def test_drill_worker_dead_mid_work_lands_stalled_blocked_with_interpretation(

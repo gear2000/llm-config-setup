@@ -737,7 +737,10 @@ Durable files are the source of truth; terminal text is display-only.
   worker on the Sentinel's word: Python re-probes the worker pane once and, only on a
   POSITIVE pane answer (probe uncertainty is never treated as liveness), rejects the
   closeout back to the Sentinel for one re-check before a repeat claim
-  is accepted. Python also probes interactive workers about every 20 seconds. Two
+  is accepted. A NEVER_STARTED closeout is rejected back to the Sentinel, whatever it
+  cites, while this attempt's first action is recorded and the worker's recorded process
+  is still live: a worker that is quiet inside one long foreground command did start.
+  Python also probes interactive workers about every 20 seconds. Two
   consecutive `idle` or `done` probes without a validated bundle trigger the literal
   `continue`, even when no Sentinel closeout exists or the Sentinel could not start.
   `working` closes the idle episode; `blocked` and uncertain probes hold. Exec-style,
@@ -811,7 +814,8 @@ Durable files are the source of truth; terminal text is display-only.
   `sentinel-wake-worker-gone`, `sentinel-wake-never-started` (the truthful liftoff
   reason: the worker may still be live but idle),
   `sentinel-window-lapsed` (with its `window`: `landing` or `closeout`),
-  `sentinel-bypassed-at-exit`, `sentinel-closeout` (consumed), `sentinel-stalled-rejected`
+  `sentinel-bypassed-at-exit`, `sentinel-closeout` (consumed), `sentinel-stalled-rejected`,
+  `sentinel-never-started-rejected`
   — so an operator can reconstruct a request's supervision from the ledger alone.
   Requester→worker messages go through
   `just upagent-message <order.json> <control-token-file> <message-file>`, which logs each

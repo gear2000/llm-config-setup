@@ -252,7 +252,9 @@ A managed requester may opt one worker into `completion_policy: requester_releas
     closeout with zero corroborated citations may not terminalize a provably live worker:
     Python re-probes the worker pane once and rejects the closeout back to the Sentinel
     for one re-check only on a positive pane answer — probe uncertainty accepts the
-    original claim. A confirmed stall over a positively present worker is nudged by the
+    original claim. A NEVER_STARTED closeout never ends the wait while this attempt's
+    first action is recorded and the worker's recorded process is still live: Python
+    rejects it back to the Sentinel, whatever it cites. A confirmed stall over a positively present worker is nudged by the
     hub before it may end the wait: Python alone delivers the one literal payload
     `continue` through the worker's agent-idle prompt path, under an
     intent-before-delivery idempotency record, a backoff ladder, and a hard cap of 3,
@@ -292,7 +294,7 @@ A managed requester may opt one worker into `completion_policy: requester_releas
     change (hired, degraded, dead, wake-file touches by kind — `valid-bundle`,
     `partial-staging`, `worker-gone`, and the truthful `never-started` for the liftoff
     deadline — window-lapsed by window, bypassed-at-exit,
-    closeout consumed, stalled-rejected) is a distinct typed ledger event. The liftoff address
+    closeout consumed, stalled-rejected, never-started-rejected) is a distinct typed ledger event. The liftoff address
     relay hands the requester the worker's pane; requester→worker messages travel only
     through the ledger-logged message command.
 

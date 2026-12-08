@@ -7990,6 +7990,8 @@ class _SentinelWatch:
             return
         detail = {
             "working": "the worker is working; no continue was sent",
+            "started": "your NEVER_STARTED closeout was rejected, because the worker's "
+            "first action is recorded and its process is live",
             "held": "the stall is inside the hub's nudge backoff window",
             "delivered": "the hub sent a 'continue' nudge to the worker",
             "delivery-unconfirmed": "the hub submitted 'continue', but observed no new "
@@ -8032,24 +8034,23 @@ class _SentinelWatch:
             return None
         return health
 
+    def _worker_first_action(self) -> dict | None:
+        """This attempt's recorded first action in the supervised pane, or None."""
+        return next(
+            (
+                event
+                for event in self.ledger.events(self.key)
+                if event.get("event") == FIRST_ACTION_EVENT
+                and event.get("attempt") == self.attempt
+                and event.get("worker_pane") == self.sentinel_state.get("worker_pane")
+            ),
+            None,
+        )
+
     def _probe_stall_job(self) -> None:
         """Sample before a closeout arrives so the first STALLED probe has a delta."""
         health = self._stall_worker_health()
-        first_action = (
-            next(
-                (
-                    event
-                    for event in self.ledger.events(self.key)
-                    if event.get("event") == FIRST_ACTION_EVENT
-                    and event.get("attempt") == self.attempt
-                    and event.get("worker_pane")
-                    == self.sentinel_state.get("worker_pane")
-                ),
-                None,
-            )
-            if health is not None
-            else None
-        )
+        first_action = self._worker_first_action() if health is not None else None
         if health is None or first_action is None:
             self._active_descendant, self._worker_job_cpu = None, None
             return
@@ -8241,6 +8242,28 @@ class _SentinelWatch:
             )
         reason = _closeout_published_reason(closeout, corroborated, uncorroborated)
         if outcome == "NEVER_STARTED":
+            # Python's own record outranks the claim: a worker with a recorded first
+            # action and a live process did start, however quiet its pane is (one long
+            # foreground command prints nothing). Citations cannot change that, because
+            # they prove only that a commit or file exists. A real stall still has its
+            # own STALLED outcome, and the hard deadline is unchanged.
+            health = self._stall_worker_health()
+            if health is not None and self._worker_first_action() is not None:
+                archived = self.closeout_path.with_name(
+                    f"closeout.never-started-rejected-{time.time_ns()}.json"
+                )
+                os.replace(self.closeout_path, archived)
+                self.ledger._event(
+                    self.key,
+                    "sentinel-never-started-rejected",
+                    archived=str(archived),
+                    worker_pane=health["pane_id"],
+                    worker_pid=health["process_pid"],
+                    reason="NEVER_STARTED closeout contradicts this attempt's recorded "
+                    "first action while the worker process is live",
+                )
+                self._prompt_sentinel_after_nudge("started")
+                return None
             # Routes through the same triage as the mechanical deadline: the typed
             # `never-started` terminal is minted only when the salvage facts independently
             # agree — the recorded worker-never-started deadline event, no staged result,
