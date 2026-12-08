@@ -546,6 +546,115 @@ def test_a_never_started_closeout_raises_the_typed_liftoff_fault(
     assert _event(ledger, key, "sentinel-closeout")["outcome"] == "NEVER_STARTED"
 
 
+@pytest.fixture
+def started_quiet_worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A real worker process with a recorded first action and health record, printing
+    nothing: the state of a worker inside one long foreground command."""
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    _git_repo(worktree)
+    commit = _commit(worktree, "before-the-worker.txt")
+    ledger, order, key, manifest = _claimed_request(
+        tmp_path, monkeypatch, cwd=worktree
+    )
+    prompts: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        recruiter,
+        "_submit_agent_prompt",
+        lambda address, message, **kwargs: prompts.append((address, message)),
+    )
+    watch = _stalled_watch_with_worker_pane(ledger, order, key, manifest)
+    worker = subprocess.Popen(["sleep", "30"])
+    try:
+        recruiter.JobLedger._write_json(
+            ledger.request_dir(key) / "worker-health.json",
+            {
+                "healthy": True,
+                "agent_status": "working",
+                "pane_id": "worker-pane",
+                "process_pid": worker.pid,
+                "process_start_time": recruiter._process_start_time(worker.pid),
+                "attempt": 1,
+                "generation": 1,
+            },
+        )
+        yield ledger, order, key, watch, worker, commit, prompts
+    finally:
+        worker.kill()
+        worker.wait(timeout=3)
+
+
+def _record_first_action(ledger: Any, key: str, *, attempt: int = 1) -> None:
+    ledger._event(
+        key,
+        recruiter.FIRST_ACTION_EVENT,
+        signal="agent-status",
+        agent_status="working",
+        worker_pane="worker-pane",
+        attempt=attempt,
+    )
+
+
+@pytest.mark.parametrize("cites_existing_commit", [False, True])
+def test_a_never_started_closeout_over_a_started_live_worker_keeps_waiting(
+    started_quiet_worker: Any, cites_existing_commit: bool
+) -> None:
+    """A quiet worker is not an unstarted one. Python recorded the first action and the
+    worker process is live, so the closeout is rejected back to the Sentinel, every time
+    it is repeated. A citation proves only that a commit or file exists, so one that
+    checks out does not change that."""
+    ledger, order, key, watch, worker, commit, prompts = started_quiet_worker
+    _record_first_action(ledger, key)
+    claim = json.dumps(
+        _closeout(
+            order,
+            outcome="NEVER_STARTED",
+            bundle=None,
+            interpretation="no command or tool output in the pane",
+            citations=[commit] if cites_existing_commit else [],
+        )
+    )
+    for _ in range(2):
+        watch.closeout_path.write_text(claim)
+        assert watch.poll() is None
+        assert not watch.closeout_path.exists()
+
+    assert worker.poll() is None
+    closeout = _event(ledger, key, "sentinel-closeout")
+    assert closeout["corroborated_citations"] == (
+        [commit] if cites_existing_commit else []
+    )
+    rejections = [
+        item
+        for item in ledger.events(key)
+        if item["event"] == "sentinel-never-started-rejected"
+    ]
+    assert len({item["archived"] for item in rejections}) == 2
+    assert all(Path(item["archived"]).read_text() == claim for item in rejections)
+    assert [address for address, _ in prompts] == ["sentinel-address"] * 2
+    assert "Resume PULSE" in prompts[0][1]
+
+
+@pytest.mark.parametrize("missing", ["first-action", "this-attempt", "live-process"])
+def test_a_never_started_closeout_still_ends_the_wait_without_a_started_live_worker(
+    started_quiet_worker: Any, missing: str
+) -> None:
+    ledger, order, key, watch, worker, _commit_sha, prompts = started_quiet_worker
+    if missing == "this-attempt":
+        _record_first_action(ledger, key, attempt=2)
+    elif missing == "live-process":
+        _record_first_action(ledger, key)
+        worker.kill()
+        worker.wait(timeout=3)
+    watch.closeout_path.write_text(
+        json.dumps(_closeout(order, outcome="NEVER_STARTED", bundle=None))
+    )
+    with pytest.raises(recruiter.WorkerNeverStartedError, match="NEVER_STARTED"):
+        watch.poll()
+    assert "sentinel-never-started-rejected" not in _events(ledger, key)
+    assert not prompts
+
+
 def test_a_stalled_closeout_raises_with_progress_and_last_alive(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2244,6 +2353,79 @@ def test_drill_worker_dead_before_first_action_lands_never_started(
         "sentinel-pane",
     ]
     assert receipt["cleanup"]["verified_absent"] is True
+
+
+def test_drill_quiet_working_worker_survives_never_started_and_finishes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    """Drill: the Sentinel calls a quiet, working worker NEVER_STARTED and cannot be
+    reached again. The request stays running, and the worker's own later bundle is what
+    ends it: no repair prompt, no salvage, no pane closed under the worker."""
+    ledger, order, key, roster_path, drill = _drill_job(tmp_path, monkeypatch)
+    start_sentinel = recruiter._start_sentinel
+    monkeypatch.setattr(
+        recruiter,
+        "_start_sentinel",
+        lambda *args, **kwargs: {
+            **start_sentinel(*args, **kwargs),
+            "worker_pane": "worker-pane",
+        },
+    )
+    worker = subprocess.Popen(["sleep", "30"])
+    health = {
+        "healthy": True,
+        "agent_status": "working",
+        "pane_id": "worker-pane",
+        "process_pid": worker.pid,
+        "process_start_time": recruiter._process_start_time(worker.pid),
+    }
+    monkeypatch.setattr(
+        recruiter, "_wait_for_worker_health", lambda *args, **kwargs: health
+    )
+
+    def wait_for_event(name: str) -> None:
+        deadline = time.monotonic() + 5
+        while name not in _events(ledger, key) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert name in _events(ledger, key)
+
+    outcome: list[int] = []
+    runner = threading.Thread(
+        target=lambda: outcome.append(recruiter.cmd_run_job(key, str(roster_path)))
+    )
+    runner.start()
+    try:
+        wait_for_event("worker-first-action")
+        _pre_write_closeout(
+            ledger, key, order, 1, outcome="NEVER_STARTED", bundle=None
+        )
+        wait_for_event("sentinel-never-started-rejected")
+        assert runner.is_alive()
+        assert "worker-pane" not in drill.closed
+
+        staging = drill.staging[0]
+        staging.parent.mkdir(parents=True, exist_ok=True)
+        staging.write_text(
+            json.dumps(
+                {
+                    "order_id": order["order_id"],
+                    "verdict": "passed",
+                    "reason": "did the work",
+                    "full_log": "worker-session",
+                }
+            )
+        )
+        _pre_write_closeout(ledger, key, order, 1, bundle=str(staging))
+    finally:
+        runner.join(timeout=15)
+        worker.kill()
+        worker.wait(timeout=3)
+    assert not runner.is_alive()
+
+    assert outcome == [0]
+    assert ledger.completed_receipt(key, order)["verdict"] == "passed"
+    assert "completion-artifact-invalid" not in _events(ledger, key)
+    assert drill.closed == ["worker-pane", "sentinel-pane"]
 
 
 def test_drill_worker_dead_mid_work_lands_stalled_blocked_with_interpretation(
