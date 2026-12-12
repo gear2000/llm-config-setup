@@ -3,7 +3,7 @@ kind: finalize
 
 stages:
   - role: reviewer
-    offering: pi-gpt-6-astra
+    offering: pi-gpt-6-3-astra
     effort: medium
     adversarial: true
     scope: "the combined candidate: all phases plus checks"

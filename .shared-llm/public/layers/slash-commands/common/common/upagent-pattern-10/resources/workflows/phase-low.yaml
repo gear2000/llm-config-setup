@@ -16,8 +16,8 @@ stages:
     workflow: validation
 
   - role: auditor                           # own counter: audit findings allow 2 repair loops, each re-audited, then ask
-    offering: pi-gpt-5-6-luna
-    effort: high
+    offering: pi-gpt-6-1-sol
+    effort: low
     retries: 2
 
 pass: every reviewer, checks and auditor stage passes on the same candidate

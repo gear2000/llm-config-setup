@@ -43,7 +43,7 @@ kinds:
     alternate: {offering: claude-opus-5-5, effort: high}
   hard-implementation:
     matches: "cross-module change, unclear design, long-horizon reasoning, tricky debugging"
-    offering: pi-gpt-6-astra
+    offering: pi-gpt-6-3-astra
     effort: medium
     alternate: {offering: claude-fable-5-2, effort: medium}
   review:
@@ -55,23 +55,21 @@ kinds:
     matches: "adversarial evaluation, finalize audit, hunting for what the coder missed"
     offering: claude-fable-5-2
     effort: high
-    alternate: {offering: pi-gpt-6-astra, effort: xhigh}
+    alternate: {offering: pi-gpt-6-3-astra, effort: xhigh}
 
 # Seats the hiring agent must ask the human about before using. Not enforced: if the
 # agent hires anyway the work still runs, it just costs more. Ask, record the answer.
 requires_approval:
-  - {offering: pi-gpt-6-astra, effort: high}
-  - {offering: pi-gpt-6-astra, effort: max}
-  - {offering: codex-gpt-6-astra, effort: high}
-  - {offering: codex-gpt-6-astra, effort: xhigh}
-  - {offering: codex-gpt-6-astra, effort: max}
+  - {offering: pi-gpt-6-3-astra, effort: high}
+  - {offering: pi-gpt-6-3-astra, effort: max}
+  - {offering: codex-gpt-6-3-astra, effort: high}
+  - {offering: codex-gpt-6-3-astra, effort: xhigh}
+  - {offering: codex-gpt-6-3-astra, effort: max}
   - {offering: claude-fable-5-2, effort: xhigh}
   - {offering: claude-fable-5-2, effort: max}
 
 # Never a default. Only on an explicit human request.
-demoted:
-  - pi-gpt-5-6-terra
-  - codex-gpt-5-6-terra
+demoted: []
 
 # Offerings out of quota or credit. The picker skips them until the date passes and uses
 # the kind's alternate. Remove an entry when the window resets.
@@ -81,8 +79,8 @@ unavailable_until: {}
 # cheaper seat and says why.
 reserved:
   claude-fable-5-2: [hard-implementation, adversarial]
-  pi-gpt-6-astra: [hard-implementation, adversarial]
-  codex-gpt-6-astra: [hard-implementation, adversarial]
+  pi-gpt-6-3-astra: [hard-implementation, adversarial]
+  codex-gpt-6-3-astra: [hard-implementation, adversarial]
 
 # The slicing rule the picker applies when it judges fit. A brief that does not fit the
 # seat gets `fit: split-first` and a suggested split; the HIL decides.

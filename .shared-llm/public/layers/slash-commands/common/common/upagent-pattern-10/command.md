@@ -30,8 +30,8 @@ retries: 5               # coder -> reviewers -> checks loops, then stop and ask
 
 stages:
   - role: coder          # coder | reviewer | auditor | checks
-    offering: pi-gpt-5-6-luna
-    effort: high
+    offering: pi-gpt-6-1-sol
+    effort: low
   - role: reviewer
     offering: pi-gpt-6-1-sol
     effort: high

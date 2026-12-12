@@ -23,6 +23,48 @@ sys.modules[spec.name] = offerings
 spec.loader.exec_module(offerings)
 
 
+def test_staffing_guide_references_only_current_offerings_and_efforts() -> None:
+    roster = offerings.load_selected_roster(["standard"])
+    guide = offerings.yaml.safe_load((HERE / "staffing-guide.yaml").read_text())
+    for kind in guide["kinds"].values():
+        roster.resolve(kind["offering"], kind["effort"])
+        alternate = kind.get("alternate")
+        if alternate:
+            roster.resolve(alternate["offering"], alternate["effort"])
+    for seat in guide["requires_approval"]:
+        roster.resolve(seat["offering"], seat["effort"])
+    for offering_id in [*guide["demoted"], *guide["unavailable_until"], *guide["reserved"]]:
+        assert offering_id in roster.offerings
+
+
+def test_pattern_10_workflows_reference_current_offerings_and_luna_replacements() -> None:
+    roster = offerings.load_selected_roster(["standard"])
+    pool = (
+        HERE.parents[2]
+        / "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows"
+    )
+    replacements = {
+        "phase-high-Luna": "coder",
+        "phase-low-Luna": "coder",
+        "phase-medium-Luna": "coder",
+        "phase-medium-sonnet": "reviewer",
+        "phase-low": "auditor",
+        "validate-Luna": "checks",
+    }
+    assert pool.is_dir()
+    for path in pool.glob("*.yaml"):
+        workflow = offerings.yaml.safe_load(path.read_text())
+        for stage in workflow.get("stages", []):
+            if "offering" in stage:
+                roster.resolve(stage["offering"], stage["effort"])
+        if path.stem in replacements:
+            seat = next(
+                stage for stage in workflow["stages"]
+                if stage["role"] == replacements[path.stem]
+            )
+            assert (seat["offering"], seat["effort"]) == ("pi-gpt-6-1-sol", "low")
+
+
 def test_every_offering_has_its_own_listed_and_snapshotted_addendum() -> None:
     roster = offerings.load_selected_roster(["standard", "claudex"])
     listing = {item["id"]: item for item in roster.listing()}

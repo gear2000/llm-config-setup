@@ -152,10 +152,10 @@ RUN       plan-implementer, phase by phase, reads the assigned workflow file
 
 <span class="k">stages</span>:
   - <span class="k">role</span>: coder
-    <span class="k">offering</span>: pi-gpt-5-6-sol
+    <span class="k">offering</span>: pi-gpt-6-1-sol
     <span class="k">effort</span>: high
   - <span class="k">role</span>: reviewer
-    <span class="k">offering</span>: pi-gpt-5-6-sol
+    <span class="k">offering</span>: pi-gpt-6-1-sol
     <span class="k">effort</span>: high
     <span class="k">adversarial</span>: true
   - <span class="k">role</span>: checks
@@ -174,10 +174,10 @@ RUN       plan-implementer, phase by phase, reads the assigned workflow file
 
 <span class="k">stages</span>:
   - <span class="k">role</span>: coder
-    <span class="k">offering</span>: pi-gpt-5-6-luna
-    <span class="k">effort</span>: max
+    <span class="k">offering</span>: pi-gpt-6-1-sol
+    <span class="k">effort</span>: low
   - <span class="k">role</span>: reviewer
-    <span class="k">offering</span>: pi-gpt-5-6-sol
+    <span class="k">offering</span>: pi-gpt-6-1-sol
     <span class="k">effort</span>: high
     <span class="k">adversarial</span>: true
   - <span class="k">role</span>: reviewer            <span class="c"># just another item</span>
@@ -187,7 +187,7 @@ RUN       plan-implementer, phase by phase, reads the assigned workflow file
   - <span class="k">role</span>: checks
     <span class="k">workflow</span>: validation
   - <span class="k">role</span>: auditor             <span class="c"># optional</span>
-    <span class="k">offering</span>: pi-gpt-6-astra
+    <span class="k">offering</span>: pi-gpt-6-3-astra
     <span class="k">effort</span>: medium
     <span class="k">retries</span>: 2                <span class="c"># own counter for audit findings</span>
 
@@ -199,7 +199,7 @@ RUN       plan-implementer, phase by phase, reads the assigned workflow file
 <pre class="mt-3"><span class="c"># finalize-adversarial-Sol.yaml   (also -Fable, -Astra; one file per model, no choose-from)</span>
 <span class="k">workflow</span>: finalize-adversarial-Sol
 <span class="k">stages</span>:
-  - { <span class="k">role</span>: reviewer, <span class="k">offering</span>: pi-gpt-5-6-sol, <span class="k">effort</span>: high, <span class="k">adversarial</span>: true, <span class="k">scope</span>: combined candidate }
+  - { <span class="k">role</span>: reviewer, <span class="k">offering</span>: pi-gpt-6-1-sol, <span class="k">effort</span>: high, <span class="k">adversarial</span>: true, <span class="k">scope</span>: combined candidate }
 <span class="k">pass</span>: reviewer passes
 
 <span class="c"># workflow.yaml  (the assignment)</span>

@@ -47,7 +47,7 @@ PYTHON RECRUITER
 ├─ assigns a globally unique request identity and generation
 ├─ persists ownership, deadlines, and an event ledger atomically
 └─ filters the public Account Manager candidates by worker provider, then attempts
-   code-rendered `cursor-composer-2-5`/default, then `pi-gpt-5-6-luna`/high, then
+   code-rendered `cursor-composer-2-5`/default, then `pi-gpt-6-1-sol`/low, then
    `claude-sonnet-5-5`/medium;
    each startup failure is recorded before fallback, and exhaustion records degraded
    supervision without stopping the worker lifecycle

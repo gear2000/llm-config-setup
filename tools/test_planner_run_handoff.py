@@ -211,7 +211,7 @@ def test_phase_high_workflows_name_the_exact_pi_sol_reviewer() -> None:
         return next(s["offering"] for s in data["stages"] if s["role"] == "coder")
 
     assert coder("phase-high-Sol") == "pi-gpt-6-1-sol"
-    assert coder("phase-high-Luna") == "pi-gpt-5-6-luna"
+    assert coder("phase-high-Luna") == "pi-gpt-6-1-sol"
     assert coder("phase-high-Opus") == "claude-opus-5-5"
 
 
