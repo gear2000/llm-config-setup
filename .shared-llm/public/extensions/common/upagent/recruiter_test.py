@@ -670,7 +670,17 @@ def test_start_worker_creates_pane_then_starts_agent(monkeypatch, tmp_path) -> N
         calls.append(args)
         assert kwargs["herdr_session"] == "llm-lab-test"
         if args[:2] == ("pane", "split"):
-            return {"id": "cli:pane:split", "result": {"type": "pane_info", "pane": {"pane_id": "worker-pane", "workspace_id": "workspace-1", "terminal_id": "term_test"}}}
+            return {
+                "id": "cli:pane:split",
+                "result": {
+                    "type": "pane_info",
+                    "pane": {
+                        "pane_id": "worker-pane",
+                        "workspace_id": "workspace-1",
+                        "terminal_id": "term_test",
+                    },
+                },
+            }
         if args[:2] == ("agent", "get"):
             raise RecruiterError("agent_not_found")
         if args == ("pane", "get", "leader-pane"):
@@ -721,7 +731,9 @@ def _split_env(monkeypatch, tmp_path, order: dict) -> dict[str, str]:
         if args[:2] == ("pane", "get"):
             return {"result": {"pane": {"tab_id": "tab-1"}}}
         return {
-            "result": {"agent": {"name": "upagent-req-env-g1", "pane_id": "worker-pane"}}
+            "result": {
+                "agent": {"name": "upagent-req-env-g1", "pane_id": "worker-pane"}
+            }
         }
 
     monkeypatch.setattr(recruiter, "_herdr_json", fake_json)
@@ -762,7 +774,9 @@ def test_pane_split_order_env_wins_over_the_hub_canonical_repo(
     env = _split_env(
         monkeypatch,
         tmp_path,
-        _order(cockpit_pane="leader-pane", env={"UPAGENT_CANONICAL_REPO": "/order/own"}),
+        _order(
+            cockpit_pane="leader-pane", env={"UPAGENT_CANONICAL_REPO": "/order/own"}
+        ),
     )
     assert env == {"UPAGENT_CANONICAL_REPO": "/order/own"}
 
@@ -783,7 +797,17 @@ def test_start_herdr_agent_honors_downward_role_placement(
         calls.append(args)
         assert kwargs["herdr_session"] == "llm-lab-test"
         if args[:2] == ("pane", "split"):
-            return {"id": "cli:pane:split", "result": {"type": "pane_info", "pane": {"pane_id": "manager-pane", "workspace_id": "workspace-1", "terminal_id": "term_test"}}}
+            return {
+                "id": "cli:pane:split",
+                "result": {
+                    "type": "pane_info",
+                    "pane": {
+                        "pane_id": "manager-pane",
+                        "workspace_id": "workspace-1",
+                        "terminal_id": "term_test",
+                    },
+                },
+            }
         if args[:2] == ("agent", "get"):
             raise RecruiterError("agent_not_found")
         if args == ("pane", "get", "leader-pane"):
@@ -813,7 +837,6 @@ def test_start_herdr_agent_honors_downward_role_placement(
     assert start[split_index + 1] == "down"
 
 
-
 def test_safe_agent_name_disambiguates_ids_sharing_a_long_prefix() -> None:
     shared = "run-p01/phase-1/pass-1/stage-2-adversarial-audit"
     first = recruiter._safe_agent_name("upagent", f"{shared}-try1-primary", 1)
@@ -821,11 +844,12 @@ def test_safe_agent_name_disambiguates_ids_sharing_a_long_prefix() -> None:
     assert first != second
     assert first.startswith("upagent-") and len(first) <= 32
     assert first != recruiter._safe_agent_name("upagent", f"{shared}-try1-primary", 2)
-    assert first != recruiter._safe_agent_name("upagent-check", f"{shared}-try1-primary", 1)
+    assert first != recruiter._safe_agent_name(
+        "upagent-check", f"{shared}-try1-primary", 1
+    )
     # Deterministic for the same id, and shell/Herdr-safe.
     assert first == recruiter._safe_agent_name("upagent", f"{shared}-try1-primary", 1)
     assert all(c.isalnum() or c in "-_" for c in first)
-
 
 
 def test_start_herdr_agent_refuses_duplicate_agent_name(monkeypatch, tmp_path) -> None:
@@ -856,7 +880,17 @@ def test_concurrent_same_name_launches_start_exactly_one_agent(
 
     def fake_json(*args: str, **kwargs: object) -> dict:
         if args[:2] == ("pane", "split"):
-            return {"id": "cli:pane:split", "result": {"type": "pane_info", "pane": {"pane_id": "pane-first", "workspace_id": "workspace-1", "terminal_id": "term_test"}}}
+            return {
+                "id": "cli:pane:split",
+                "result": {
+                    "type": "pane_info",
+                    "pane": {
+                        "pane_id": "pane-first",
+                        "workspace_id": "workspace-1",
+                        "terminal_id": "term_test",
+                    },
+                },
+            }
         if args[:2] == ("agent", "get"):
             if state["started"]:
                 return {"result": {"agent": {"name": args[2], "pane_id": "pane-first"}}}
@@ -902,7 +936,6 @@ def test_concurrent_same_name_launches_start_exactly_one_agent(
     assert len(start_calls) == 1
     assert len(errors) == 1
     assert "already exists in Herdr" in str(errors[0])
-
 
 
 def test_start_herdr_agent_rejects_unknown_split_direction() -> None:
@@ -1054,7 +1087,17 @@ def test_tab_placement_failure_keeps_the_started_agent_alive(
     def fake_json(*args: str, **kwargs: object) -> dict:
         calls.append(args)
         if args[:2] == ("pane", "split"):
-            return {"id": "cli:pane:split", "result": {"type": "pane_info", "pane": {"pane_id": "worker-pane", "workspace_id": "workspace-1", "terminal_id": "term_test"}}}
+            return {
+                "id": "cli:pane:split",
+                "result": {
+                    "type": "pane_info",
+                    "pane": {
+                        "pane_id": "worker-pane",
+                        "workspace_id": "workspace-1",
+                        "terminal_id": "term_test",
+                    },
+                },
+            }
         if args[:2] == ("agent", "get"):
             raise RecruiterError("agent_not_found")
         if args == ("pane", "get", "leader-pane"):
@@ -1099,7 +1142,6 @@ def test_tab_placement_failure_keeps_the_started_agent_alive(
     assert started == ("worker-pane", "workspace-1", "worker")
     assert closed == []
     assert "tab placement failed" in capsys.readouterr().err
-
 
 
 @pytest.mark.parametrize(
@@ -1191,7 +1233,11 @@ def test_resize_started_pane_warns_without_failing_lifecycle(
 
 
 def _oversight_herdr(
-    monkeypatch, tmp_path, *, workspaces: list[dict], tab_create_error: str | None = None
+    monkeypatch,
+    tmp_path,
+    *,
+    workspaces: list[dict],
+    tab_create_error: str | None = None,
 ) -> tuple[list[tuple[str, ...]], list[str]]:
     """Fake Herdr shaped like the real 0.9.5 JSON for workspace/tab create and agent start."""
     monkeypatch.setenv("UPAGENT_HUB_DIR", str(tmp_path / "hub"))
@@ -1232,7 +1278,15 @@ def _oversight_herdr(
             return {"result": {"root_pane": root_pane("new:p1", "new", "new:t1")}}
         if args[:2] == ("agent", "start"):
             pane = args[args.index("--pane") + 1]
-            return {"result": {"agent": {"name": args[2], "pane_id": pane, "workspace_id": pane.split(":")[0]}}}
+            return {
+                "result": {
+                    "agent": {
+                        "name": args[2],
+                        "pane_id": pane,
+                        "workspace_id": pane.split(":")[0],
+                    }
+                }
+            }
         raise AssertionError(f"unexpected herdr call: {args}")
 
     monkeypatch.setattr(recruiter, "_herdr_json", fake_json)
@@ -1272,7 +1326,10 @@ def test_oversight_helper_starts_in_its_own_tab_in_the_oversight_workspace(
     started = _start_oversight(events, created)
 
     assert started == ("ov:p2", "ov", "upagent-sentinel-x")
-    assert not any(call[:2] in (("pane", "split"), ("pane", "move"), ("pane", "get")) for call in calls)
+    assert not any(
+        call[:2] in (("pane", "split"), ("pane", "move"), ("pane", "get"))
+        for call in calls
+    )
     tab = next(call for call in calls if call[:2] == ("tab", "create"))
     assert tab[tab.index("--workspace") + 1] == "ov"
     assert tab[tab.index("--cwd") + 1] == "/tmp/wt"
@@ -1785,7 +1842,14 @@ def test_pane_process_snapshot_is_empty_for_an_absent_pane_and_loud_for_a_live_o
 
 def test_upagent_runner_is_recognised_from_any_checkout() -> None:
     assert recruiter._is_upagent_runner(
-        ["/usr/bin/python3", "/elsewhere/upagent/recruiter.py", "--roster", "r", "run-job", "k"]
+        [
+            "/usr/bin/python3",
+            "/elsewhere/upagent/recruiter.py",
+            "--roster",
+            "r",
+            "run-job",
+            "k",
+        ]
     )
     assert not recruiter._is_upagent_runner(
         ["/usr/bin/python3", "/elsewhere/recruiter.py", "status"]
@@ -1824,7 +1888,13 @@ def test_close_worker_pane_uses_global_session_option(
 
     assert cleanup["verified_absent"] is True
     assert calls[0] == [
-        "herdr", "--session", "llm-lab-test", "pane", "process-info", "--pane", "pane-1"
+        "herdr",
+        "--session",
+        "llm-lab-test",
+        "pane",
+        "process-info",
+        "--pane",
+        "pane-1",
     ]
     assert calls[1] == ["herdr", "--session", "llm-lab-test", "pane", "close", "pane-1"]
     assert calls[2] == ["herdr", "--session", "llm-lab-test", "pane", "list"]
@@ -2773,7 +2843,9 @@ def test_requester_decision_is_fenced_to_current_lease_and_extends_it(
     assert ledger.state(key)["state"] == "running"
 
 
-def _extended_worker_launch(tmp_path: Path, monkeypatch) -> tuple[Any, str, str, int, int]:
+def _extended_worker_launch(
+    tmp_path: Path, monkeypatch
+) -> tuple[Any, str, str, int, int]:
     """A live worker launched before its lease was extended: the journal keeps the old expiry."""
     monkeypatch.setenv("UPAGENT_HUB_DIR", str(tmp_path / "hub"))
     monkeypatch.setattr(recruiter, "STATE_FILE", tmp_path / "state/recruiter.json")
@@ -3030,7 +3102,9 @@ def test_submit_agent_prompt_uses_server_prompt_after_readiness(monkeypatch) -> 
         }
 
     monkeypatch.setattr(recruiter, "_herdr_json", prompt)
-    recruiter._submit_agent_prompt("manager-name", "Review evidence.", 5_000, paste_settle_seconds=0.0)
+    recruiter._submit_agent_prompt(
+        "manager-name", "Review evidence.", 5_000, paste_settle_seconds=0.0
+    )
     assert calls == [
         (
             "agent",
@@ -3072,7 +3146,9 @@ def test_submit_agent_prompt_uses_server_cursor_input(monkeypatch) -> None:
         }
 
     monkeypatch.setattr(recruiter, "_herdr_json", prompt)
-    recruiter._submit_agent_prompt("cursor-name", "Repair result.json.", 5_000, paste_settle_seconds=0.5)
+    recruiter._submit_agent_prompt(
+        "cursor-name", "Repair result.json.", 5_000, paste_settle_seconds=0.5
+    )
     assert calls == [
         (
             "agent",
@@ -3934,17 +4010,22 @@ def test_retained_completion_monitor_quarantines_result_until_release(
             "summary": "Original retained worker conclusion",
         }
         result_path.write_text(json.dumps(released_result))
-        result_path.with_name("compacted.md").write_text("# Original retained context\n")
+        result_path.with_name("compacted.md").write_text(
+            "# Original retained context\n"
+        )
         result_path.with_name("handoff.md").write_text("# Original retained handoff\n")
         assert finalized.wait(timeout=2)
     finally:
         stop.set()
         thread.join(timeout=2)
-    assert recruiter.completion.validate_bundle(
-        manifest,
-        load_result=recruiter.contracts.result_loader(order),
-        load_answer=recruiter.contracts_consult.load_answer,
-    ) == released_result
+    assert (
+        recruiter.completion.validate_bundle(
+            manifest,
+            load_result=recruiter.contracts.result_loader(order),
+            load_answer=recruiter.contracts_consult.load_answer,
+        )
+        == released_result
+    )
     assert ledger.finalize(
         key,
         token,
@@ -3954,8 +4035,13 @@ def test_retained_completion_monitor_quarantines_result_until_release(
     )
     assert json.loads(Path(order["result_path"]).read_text()) == released_result
     publication = order["artifact_publication"]
-    assert Path(publication["compacted_path"]).read_text() == "# Original retained context\n"
-    assert Path(publication["handoff_path"]).read_text() == "# Original retained handoff\n"
+    assert (
+        Path(publication["compacted_path"]).read_text()
+        == "# Original retained context\n"
+    )
+    assert (
+        Path(publication["handoff_path"]).read_text() == "# Original retained handoff\n"
+    )
 
 
 def test_internal_retained_review_commands_continue_and_release_same_worker(
@@ -4439,7 +4525,10 @@ def test_public_adverse_bundle_is_valid_before_finalization(
     )
     published = json.loads(manifest.artifact("result").public_path.read_text())
     assert published == parsed == json.loads(staged.read_text())
-    assert recruiter.contracts.load_result(manifest.artifact("result").public_path) == parsed
+    assert (
+        recruiter.contracts.load_result(manifest.artifact("result").public_path)
+        == parsed
+    )
 
 
 def test_run_order_creates_private_result_parent_before_worker_launch(
@@ -5159,7 +5248,10 @@ def test_opportunistic_reconcile_prunes_stale_expiry_index_entries(
     assert live_index.is_file()
     if finished_dir != live_index.parent:
         assert not finished_dir.exists()
-    assert ledger._lease(ledger.active / "requests" / live_key / "lease.json") == live_lease
+    assert (
+        ledger._lease(ledger.active / "requests" / live_key / "lease.json")
+        == live_lease
+    )
     assert sorted((ledger.request_dir(live_key) / "events").iterdir()) == events_before
 
 
@@ -5752,14 +5844,17 @@ def test_manager_cleanup_failure_replaces_and_archives_worker_bundle(
     receipt = ledger.completed_receipt(key, order)
     assert receipt["verdict"] == "blocked"
     assert receipt["state"] == "cleanup-failed"
-    assert "account manager cleanup failed" in json.loads(
-        Path(order["result_path"]).read_text()
-    )["reason"]
+    assert (
+        "account manager cleanup failed"
+        in json.loads(Path(order["result_path"]).read_text())["reason"]
+    )
     for field in ("compacted_path", "handoff_path"):
         text = Path(order["artifact_publication"][field]).read_text().lower()
         assert "blocked" in text and "manager close transport failed" in text
         assert "worker compacted evidence" not in text
-    archived = list((ledger.request_dir(key) / "artifacts").glob("*/review/overridden/*"))
+    archived = list(
+        (ledger.request_dir(key) / "artifacts").glob("*/review/overridden/*")
+    )
     assert len(archived) == 1
     assert json.loads((archived[0] / "result.json").read_text())["summary"] == (
         "Worker's original explanation"
@@ -5827,7 +5922,9 @@ def test_run_job_publishes_valid_worker_blocked_bundle_unchanged(
     ledger = recruiter.JobLedger()
     key, _ = ledger.submit(order)
     monkeypatch.setattr(
-        recruiter, "inspect_worker_configuration", lambda *args, **kwargs: {"errors": []}
+        recruiter,
+        "inspect_worker_configuration",
+        lambda *args, **kwargs: {"errors": []},
     )
     monkeypatch.setattr(
         recruiter,
@@ -5849,9 +5946,13 @@ def test_run_job_publishes_valid_worker_blocked_bundle_unchanged(
         **({"blocking_question": worker_question} if worker_question else {}),
     }
 
-    def run_order(*args: object, **kwargs: object) -> tuple[int, dict, dict[str, object]]:
+    def run_order(
+        *args: object, **kwargs: object
+    ) -> tuple[int, dict, dict[str, object]]:
         manifest = kwargs["artifact_manifest"]
-        _write_typed_worker_result(manifest.artifact("result").staging_path, worker_result)
+        _write_typed_worker_result(
+            manifest.artifact("result").staging_path, worker_result
+        )
         if consult:
             recruiter.JobLedger._write_json(
                 manifest.artifact("answer").staging_path,
@@ -5872,8 +5973,13 @@ def test_run_job_publishes_valid_worker_blocked_bundle_unchanged(
         expected["blocking_question"] = sentinel_question
     assert published == expected
     publication = order["artifact_publication"]
-    assert Path(publication["compacted_path"]).read_text() == "# Worker compacted evidence\n"
-    assert Path(publication["handoff_path"]).read_text() == "# Worker handoff evidence\n"
+    assert (
+        Path(publication["compacted_path"]).read_text()
+        == "# Worker compacted evidence\n"
+    )
+    assert (
+        Path(publication["handoff_path"]).read_text() == "# Worker handoff evidence\n"
+    )
     receipt = ledger.completed_receipt(key, order)
     assert receipt["verdict"] == "blocked"
     assert receipt["state"] == "finished"
@@ -6113,10 +6219,10 @@ def test_public_account_manager_candidates_filter_same_provider_and_preserve_ord
 
     assert [candidate.offering_id for candidate in anthropic] == [
         "cursor-composer-2-5",
-        "pi-gpt-5-6-luna",
+        "pi-gpt-6-1-sol",
     ]
     assert [candidate.offering_id for candidate in cursor] == [
-        "pi-gpt-5-6-luna",
+        "pi-gpt-6-1-sol",
         "claude-sonnet-5-5",
     ]
     assert [candidate.offering_id for candidate in openai] == [
@@ -6140,11 +6246,11 @@ def test_public_checker_candidates_filter_same_provider_and_preserve_order() -> 
     )
 
     assert [candidate.offering_id for candidate in anthropic] == [
-        "pi-gpt-5-6-luna",
+        "pi-gpt-6-1-sol",
     ]
     assert [candidate.offering_id for candidate in cursor] == [
         "claude-sonnet-5-5",
-        "pi-gpt-5-6-luna",
+        "pi-gpt-6-1-sol",
     ]
     assert [candidate.offering_id for candidate in openai] == [
         "claude-sonnet-5-5",
@@ -6221,7 +6327,7 @@ def test_checker_startup_failure_tries_the_next_eligible_candidate(
     assert attempted[0].startswith("claude --dangerously-skip-permissions")
     assert "--model claude-sonnet-5-5" in attempted[0]
     assert "--effort medium" in attempted[0]
-    assert "--model openai-codex/gpt-5.6-luna --thinking high" in attempted[1]
+    assert "--model openai-codex/gpt-6.1-sol --thinking low" in attempted[1]
     failures = [
         event
         for event in ledger.events(key)
@@ -6349,7 +6455,7 @@ def test_account_manager_startup_failure_tries_the_next_eligible_candidate(
 
     assert len(attempted) == 2
     assert attempted[0].startswith("pi ")
-    assert "--model openai-codex/gpt-5.6-luna --thinking high" in attempted[0]
+    assert "--model openai-codex/gpt-6.1-sol --thinking low" in attempted[0]
     assert attempted[1].startswith("claude --dangerously-skip-permissions")
     assert "--model claude-sonnet-5-5" in attempted[1]
     assert "--effort medium" in attempted[1]
@@ -6360,7 +6466,7 @@ def test_account_manager_startup_failure_tries_the_next_eligible_candidate(
         if event["event"] == "account-manager-candidate-failed"
     ]
     assert [(event["offering_id"], event["reason"]) for event in failures] == [
-        ("pi-gpt-5-6-luna", "pi startup failed")
+        ("pi-gpt-6-1-sol", "pi startup failed")
     ]
 
     def reject_every_candidate(*args: object, **kwargs: object) -> dict[str, object]:
@@ -6379,7 +6485,7 @@ def test_account_manager_startup_failure_tries_the_next_eligible_candidate(
         if event["event"] == "account-manager-candidate-failed"
     ][-2:]
     assert [event["offering_id"] for event in exhausted] == [
-        "pi-gpt-5-6-luna",
+        "pi-gpt-6-1-sol",
         "claude-sonnet-5-5",
     ]
     assert all(
@@ -6468,7 +6574,6 @@ def test_account_manager_is_health_checked_and_durably_addressed_before_approval
     assert launch_directions == ["down"]
     assert launch_tabs == ["oversight"]
     assert resize_calls == [("manager-pane", "down", 0.20, "account manager")]
-
 
 
 def test_account_manager_crash_degrades_supervision_but_worker_still_terminalizes(
@@ -6830,7 +6935,6 @@ def test_codex_worker_survives_missing_startup_assessment_and_promotes_private_r
     assert len(degraded) == 1
     assert degraded[0]["reason"] == "assessment request_id mismatch"
     assert "worker-healthy-degraded" in notifications
-
 
 
 @pytest.mark.parametrize("verdict", ["passed", "blocked"])
@@ -7486,7 +7590,6 @@ def test_failed_launch_is_rescued_once_when_the_broker_advises_retry(
     assert rescue, "the requester must hear about the rescue relaunch"
 
 
-
 def test_failed_launch_is_not_retried_when_the_broker_declines(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:
@@ -7509,7 +7612,13 @@ def test_failed_launch_is_not_retried_when_the_broker_declines(
 
     def dead_start(*args: object, **kwargs: object) -> tuple[str, str, str]:
         attempts.append("try")
-        kwargs["on_pane_created"]({"pane_id": "failed-pane", "workspace_id": "cockpit", "terminal_id": "term_failed"})
+        kwargs["on_pane_created"](
+            {
+                "pane_id": "failed-pane",
+                "workspace_id": "cockpit",
+                "terminal_id": "term_failed",
+            }
+        )
         raise RecruiterError("model flag rejected by the harness")
 
     monkeypatch.setattr(recruiter, "_startup_rescue_advice", lambda *a: "ask-requester")
@@ -7537,7 +7646,6 @@ def test_failed_launch_is_not_retried_when_the_broker_declines(
         if payload.get("type") == "startup-rescue-declined"
     ]
     assert declined and declined[0]["detail"]["advice"] == "ask-requester"
-
 
 
 def test_order_can_pin_a_dedicated_manager_when_the_roster_default_is_direct(
@@ -9624,7 +9732,6 @@ def test_intake_clerk_bootstrap_is_prejournaled_random_private_and_isolated(
     assert "--dangerously-skip-permissions" not in started[0][2]
 
 
-
 def test_intake_clerk_unavailable_becomes_refusal_without_target_launch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -10701,7 +10808,10 @@ def test_a_consult_given_a_relative_path_writes_an_order_with_absolute_artifacts
     assert recruiter.consult_artifact_paths("consults/c1.json") == (
         recruiter.consult_artifact_paths(consult)
     )
-    assert all(path.is_absolute() for path in recruiter.consult_artifact_paths("c.json").values())
+    assert all(
+        path.is_absolute()
+        for path in recruiter.consult_artifact_paths("c.json").values()
+    )
     assert _receipt(consult)["answer_verdict"] == "cited"
 
 
@@ -12027,7 +12137,13 @@ def test_a_launch_that_fails_before_the_split_closes_as_verified_absent(
     monkeypatch.setattr(recruiter, "_herdr_json", _herdr_with_dead_anchor)
     with pytest.raises(recruiter.FencedLaunchError) as raised:
         recruiter._start_fenced_ledger_agent(
-            ledger, key, token, "worker", "owned-agent", order, "pi",
+            ledger,
+            key,
+            token,
+            "worker",
+            "owned-agent",
+            order,
+            "pi",
             herdr_session="test-session",
         )
     assert raised.value.cleanup["verified_absent"] is True
@@ -12048,14 +12164,23 @@ def test_reconcile_trusts_only_a_recorded_never_split_mark(
     if split_attempted is not None:
         metadata["split_attempted"] = split_attempted
     launch_id = ledger.begin_launch(
-        key, token, "worker", "owned-agent", "test-session", order["cwd"],
+        key,
+        token,
+        "worker",
+        "owned-agent",
+        "test-session",
+        order["cwd"],
         metadata=metadata,
     )
     monkeypatch.setattr(recruiter, "_same_owner_process", lambda _journal: False)
     monkeypatch.setattr(recruiter, "_herdr_json", _herdr_with_dead_anchor)
     monkeypatch.setattr(recruiter, "_live_pane_ids", lambda **_kwargs: set())
     cleanup = recruiter._reconcile_exact_launch(
-        ledger, key, launch_id, known_pane=None, herdr_session="test-session",
+        ledger,
+        key,
+        launch_id,
+        known_pane=None,
+        herdr_session="test-session",
         allow_not_found_absent=True,
     )
     assert cleanup["verified_absent"] is (split_attempted is False)
@@ -12149,8 +12274,12 @@ def _launch_with_sigkill_survivor(
         key, token, launch_id, "owned-pane", "workspace", "address"
     )
     stuck: dict[str, Any] = {
-        "pid": 4_000_001, "start": "stuck-birth", "alive": True, "agent_gets": 0,
-        "dies_at_agent_get": None, "signals": [],
+        "pid": 4_000_001,
+        "start": "stuck-birth",
+        "alive": True,
+        "agent_gets": 0,
+        "dies_at_agent_get": None,
+        "signals": [],
     }
     live = {"owned-pane"}
 
@@ -12160,7 +12289,11 @@ def _launch_with_sigkill_survivor(
             if stuck["agent_gets"] == stuck["dies_at_agent_get"]:
                 stuck["alive"] = False
             if "owned-pane" in live:
-                return {"result": {"agent": {"name": "owned-agent", "pane_id": "owned-pane"}}}
+                return {
+                    "result": {
+                        "agent": {"name": "owned-agent", "pane_id": "owned-pane"}
+                    }
+                }
             raise RecruiterError("agent_not_found")
         raise RecruiterError("pane_not_found")
 
@@ -12174,13 +12307,16 @@ def _launch_with_sigkill_survivor(
     monkeypatch.setattr(
         recruiter,
         "_snapshot_pane_process_tree",
-        lambda pane, **_kwargs: [(stuck["pid"], stuck["start"])] if pane in live else [],
+        lambda pane, **_kwargs: (
+            [(stuck["pid"], stuck["start"])] if pane in live else []
+        ),
     )
     monkeypatch.setattr(
         recruiter,
         "_process_start_time",
         lambda pid: stuck["start"] if pid == stuck["pid"] and stuck["alive"] else None,
     )
+
     def signal_identity(pid: int, start: str, signal_number: int) -> bool:
         stuck["signals"].append(signal_number)
         return pid == stuck["pid"] and stuck["alive"]

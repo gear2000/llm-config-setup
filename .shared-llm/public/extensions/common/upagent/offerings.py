@@ -69,13 +69,10 @@ def _load_yaml(text: str) -> object:
 APPROVED: dict[str, tuple[str, str, tuple[str, ...], str]] = {
     "claude-fable-5-2": ("claude", "claude-fable-5-2", EFFORTS, "anthropic"),
     "claude-sonnet-5-5": ("claude", "claude-sonnet-5-5", EFFORTS, "anthropic"),
-    "claude-sonnet-4-6": ("claude", "claude-sonnet-4-6", EFFORTS, "anthropic"),
     "claude-opus-5-5": ("claude", "claude-opus-5-5", EFFORTS_OPUS, "anthropic"),
     "claude-haiku-5-5": ("claude", "claude-haiku-5-5", EFFORTS_HAIKU_HUB, "anthropic"),
     "codex-gpt-6-1-sol": ("codex", "gpt-6.1-sol", EFFORTS_SOL, "openai"),
-    "codex-gpt-5-6-terra": ("codex", "gpt-5.6-terra", EFFORTS_HIGH_PLUS, "openai"),
-    "codex-gpt-5-6-luna": ("codex", "gpt-5.6-luna", EFFORTS_HIGH_PLUS, "openai"),
-    "codex-gpt-6-astra": ("codex", "gpt-6-astra", EFFORTS, "openai"),
+    "codex-gpt-6-3-astra": ("codex", "gpt-6.3-astra", EFFORTS, "openai"),
     # Cursor model ids carry their native effort tier, so each public cursor
     # offering exposes the canonical default selection only.
     "cursor-composer-2-5": (
@@ -84,15 +81,8 @@ APPROVED: dict[str, tuple[str, str, tuple[str, ...], str]] = {
         (DEFAULT_EFFORT,),
         "cursor",
     ),
-    "pi-gpt-6-1-sol": ("pi", "openai-codex/gpt-6.1-sol", EFFORTS_SOL, "openai"),
-    "pi-gpt-5-6-terra": (
-        "pi",
-        "openai-codex/gpt-5.6-terra",
-        EFFORTS_HIGH_PLUS,
-        "openai",
-    ),
-    "pi-gpt-5-6-luna": ("pi", "openai-codex/gpt-5.6-luna", EFFORTS_HIGH_PLUS, "openai"),
-    "pi-gpt-6-astra": ("pi", "openai-codex/gpt-6-astra", EFFORTS, "openai"),
+    "pi-gpt-6-1-sol": ("pi", "openai-codex/gpt-6.1-sol", EFFORTS, "openai"),
+    "pi-gpt-6-3-astra": ("pi", "openai-codex/gpt-6.3-astra", EFFORTS, "openai"),
     "claudex-gpt-6-1-sol": ("claudex", "gpt-6.1-sol", EFFORTS_SOL, "openai"),
 }
 

@@ -13,8 +13,8 @@ management:
     candidates:
       - offering: cursor-composer-2-5
         effort: default
-      - offering: pi-gpt-5-6-luna
-        effort: high
+      - offering: pi-gpt-6-1-sol
+        effort: low
       - offering: claude-sonnet-5-5
         effort: medium
     agent: upagent-account-manager
@@ -23,16 +23,16 @@ management:
     candidates:
       - offering: claude-sonnet-5-5
         effort: medium
-      - offering: pi-gpt-5-6-luna
-        effort: high
+      - offering: pi-gpt-6-1-sol
+        effort: low
     agent: upagent-checker
     timeout_ms: 120000
   sentinel:
     candidates:
       - offering: cursor-composer-2-5
         effort: default
-      - offering: pi-gpt-5-6-luna
-        effort: max
+      - offering: pi-gpt-6-1-sol
+        effort: low
       - offering: claude-sonnet-5-5
         effort: medium
     agent: upagent-sentinel

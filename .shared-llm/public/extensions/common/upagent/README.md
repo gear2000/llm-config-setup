@@ -376,7 +376,7 @@ authenticated terminal cancellation, audit, identical reattachment, and changed-
 after the disposable prompt/order/staging/event/launch history is gone. Repeating cleanup is a
 no-op that also retries removal of a previously swapped runtime-owned residual.
 
-The engine assembles `offerings.yaml` from code-approved names under `offerings.d/`. Omitted machine configuration selects only `standard`, which contains the existing fourteen stable ids: five Claude, four Codex, one Cursor, and four Pi. Selecting `[standard, claudex]` adds exactly `claudex-gpt-6-1-sol`; a destination `[standard]` replacement removes it. Management policy stays in `offerings-management.yaml`, so set selection cannot change specialist defaults, lifecycle commands, or management candidates.
+The engine assembles `offerings.yaml` from code-approved names under `offerings.d/`. Omitted machine configuration selects only `standard`, which contains the existing nine stable ids: four Claude, two Codex, one Cursor, and two Pi. Selecting `[standard, claudex]` adds exactly `claudex-gpt-6-1-sol`; a destination `[standard]` replacement removes it. Management policy stays in `offerings-management.yaml`, so set selection cannot change specialist defaults, lifecycle commands, or management candidates.
 
 The same parsed object drives text/JSON listing, request validation, specialist/lifecycle references, and the immutable order snapshot. YAML contains declarations only. Code pins every approved set member, harness, model, provider, effort list, completion style, health identity, executable, command renderer, and preflight. Unknown sets, partial sets, duplicate ids, changed fields, commands in YAML, and management references to absent offerings fail loudly. The runtime roster resolves from the request's starting repository, then `$UPAGENT_CANONICAL_REPO` for the same git repo, then the main checkout for a linked worktree, then the generated home roster.
 
@@ -603,8 +603,8 @@ Durable files are the source of truth; terminal text is display-only.
   facts are given to the manager. A bad request is explained to the requester and terminalized
   without ever creating a worker, even if the LLM mistakenly recommends approval.
 - Public requests use one dedicated advisory Account Manager selected from the ordered approved
-  candidates in `offerings.yaml`: `cursor-composer-2-5` at `default`, then `pi-gpt-5-6-luna` at
-  `high`, then `claude-sonnet-5-5` at `medium`, all with the `upagent-account-manager` brief. The Recruiter removes
+  candidates in `offerings.yaml`: `cursor-composer-2-5` at `default`, then `pi-gpt-6-1-sol` at
+  `low`, then `claude-sonnet-5-5` at `medium`, all with the `upagent-account-manager` brief. The Recruiter removes
   same-provider candidates, tries the first eligible candidate, and records each startup failure
   before trying the next. Exhaustion degrades supervision only: it cannot veto Python-valid
   startup, mutate a lease, publish artifacts, invent success, or terminalize the request.
@@ -787,7 +787,7 @@ Durable files are the source of truth; terminal text is display-only.
   including retries. Public worker offerings pin code-owned provider metadata in
   their immutable snapshots; legacy orders fall back to known harness/model identity
   only when no snapshot provider exists. For the public roster, the Recruiter filters the
-  YAML-ordered Sentinel candidates (`cursor-composer-2-5`/default, then `pi-gpt-5-6-luna`/max,
+  YAML-ordered Sentinel candidates (`cursor-composer-2-5`/default, then `pi-gpt-6-1-sol`/low,
   then `claude-sonnet-5-5`/medium)
   by provider and tries every eligible startup in order. Each failure is
   recorded; only exhaustion degrades to mechanical supervision through the existing
@@ -900,9 +900,9 @@ the kit root [SETUP-SPECIALISTS.md](../../../../../SETUP-SPECIALISTS.md). After 
 
 Public workers and management candidates never read a YAML launch command. `offerings.yaml`
 selects approved harness/model identities and effort allowlists, plus the candidate order;
-`offerings.py` validates every reference and renders the exact child argv. Public Account Manager candidates are `cursor-composer-2-5`/default, then `pi-gpt-5-6-luna`/high,
-then `claude-sonnet-5-5`/medium. Checker candidates remain Sonnet/medium then Luna/high. Sentinel
-candidates are Composer/default, Luna/max, then Sonnet/medium. Cursor ignores a prompt in a pane of
+`offerings.py` validates every reference and renders the exact child argv. Public Account Manager candidates are `cursor-composer-2-5`/default, then `pi-gpt-6-1-sol`/low,
+then `claude-sonnet-5-5`/medium. Checker candidates are Sonnet/medium then Pi Sol/low. Sentinel
+candidates are Composer/default, Pi Sol/low, then Sonnet/medium. Cursor ignores a prompt in a pane of
 6 rows or 36 columns or fewer; it is safe first because every helper gets a whole tab of its own in
 the `upagent-oversight` workspace. The Recruiter filters the worker's
 provider and falls back on startup

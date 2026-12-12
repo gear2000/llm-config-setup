@@ -42,14 +42,8 @@ def test_every_offering_has_its_own_listed_and_snapshotted_addendum() -> None:
         == (roster.offerings["codex-gpt-6-1-sol"].prompt_addendum)
         == roster.offerings["claudex-gpt-6-1-sol"].prompt_addendum
     )
-    assert roster.offerings["pi-gpt-6-astra"].prompt_addendum == (
-        roster.offerings["codex-gpt-6-astra"].prompt_addendum
-    )
-    assert roster.offerings["pi-gpt-5-6-terra"].prompt_addendum == (
-        roster.offerings["codex-gpt-5-6-terra"].prompt_addendum
-    )
-    assert roster.offerings["pi-gpt-5-6-luna"].prompt_addendum == (
-        roster.offerings["codex-gpt-5-6-luna"].prompt_addendum
+    assert roster.offerings["pi-gpt-6-3-astra"].prompt_addendum == (
+        roster.offerings["codex-gpt-6-3-astra"].prompt_addendum
     )
 
 
@@ -108,35 +102,37 @@ def test_roster_contains_exactly_the_approved_offerings() -> None:
 
     assert list(roster.offerings) == list(offerings.APPROVED_SETS["standard"])
     assert roster.selected_sets == ("standard",)
-    assert len(roster.listing()) == 14
+    assert len(roster.listing()) == 9
     rendered_identities = {item["rendered_identity"] for item in roster.listing()}
-    assert "claude:::claude-sonnet-4-6" in rendered_identities
+    assert "claude:::claude-sonnet-4-6" not in rendered_identities
     assert "claude:::claude-sonnet-5-5" in rendered_identities
     assert all("5.4" not in identity for identity in rendered_identities)
     assert all("gpt-5.5" not in identity for identity in rendered_identities)
     assert "claude:::claude-opus-5-5" in rendered_identities
     assert "claude:::claude-haiku-5-5" in rendered_identities
-    assert "codex:::gpt-5.6-terra" in rendered_identities
-    assert "codex:::gpt-5.6-luna" in rendered_identities
+    assert all("gpt-5.6-terra" not in identity for identity in rendered_identities)
+    assert all("gpt-5.6-luna" not in identity for identity in rendered_identities)
     assert "codex:::gpt-6.1-sol" in rendered_identities
-    assert "codex:::gpt-6-astra" in rendered_identities
+    assert "codex:::gpt-6.3-astra" in rendered_identities
+    assert "pi:::openai-codex/gpt-6.3-astra" in rendered_identities
+    assert all("gpt-6-astra" not in identity for identity in rendered_identities)
     assert "cursor:::composer-2.5" in rendered_identities
     assert all("grok" not in identity for identity in rendered_identities)
     assert "pi:::openai-codex/gpt-6.1-sol" in rendered_identities
     assert "pi:::openrouter/z-ai/glm-5.3-flash" not in rendered_identities
     checker_candidates = [
         {"offering": "claude-sonnet-5-5", "effort": "medium"},
-        {"offering": "pi-gpt-5-6-luna", "effort": "high"},
+        {"offering": "pi-gpt-6-1-sol", "effort": "low"},
     ]
     assert roster.management["account_manager"]["candidates"] == [
         {"offering": "cursor-composer-2-5", "effort": "default"},
-        {"offering": "pi-gpt-5-6-luna", "effort": "high"},
+        {"offering": "pi-gpt-6-1-sol", "effort": "low"},
         {"offering": "claude-sonnet-5-5", "effort": "medium"},
     ]
     assert roster.management["checker"]["candidates"] == checker_candidates
     assert roster.management["sentinel"]["candidates"] == [
         {"offering": "cursor-composer-2-5", "effort": "default"},
-        {"offering": "pi-gpt-5-6-luna", "effort": "max"},
+        {"offering": "pi-gpt-6-1-sol", "effort": "low"},
         {"offering": "claude-sonnet-5-5", "effort": "medium"},
     ]
 
@@ -225,14 +221,14 @@ def test_every_approved_offering_and_effort_renders_without_yaml_commands() -> N
                 assert argv[argv.index("--thinking") + 1] == effort
 
 
-def test_luna_offering_replaces_gpt55_with_max_effort() -> None:
+def test_pi_sol_offering_allows_low_effort() -> None:
     roster = offerings.load_selected_roster()
-    luna = roster.offerings["pi-gpt-5-6-luna"]
+    sol = roster.offerings["pi-gpt-6-1-sol"]
 
-    assert luna.efforts == ("high", "xhigh", "max")
-    snapshot = roster.resolve(luna.offering_id, "max")
-    assert snapshot["model"] == "openai-codex/gpt-5.6-luna"
-    assert snapshot["selected_effort"] == "max"
+    assert sol.efforts == ("low", "medium", "high", "xhigh", "max")
+    snapshot = roster.resolve(sol.offering_id, "low")
+    assert snapshot["model"] == "openai-codex/gpt-6.1-sol"
+    assert snapshot["selected_effort"] == "low"
 
 
 def test_cursor_offerings_have_only_default_effort() -> None:
@@ -362,18 +358,13 @@ def test_every_approved_offering_pins_code_owned_provider_metadata() -> None:
     expected = {
         "claude-fable-5-2": "anthropic",
         "claude-sonnet-5-5": "anthropic",
-        "claude-sonnet-4-6": "anthropic",
         "claude-opus-5-5": "anthropic",
         "claude-haiku-5-5": "anthropic",
         "codex-gpt-6-1-sol": "openai",
-        "codex-gpt-5-6-terra": "openai",
-        "codex-gpt-5-6-luna": "openai",
-        "codex-gpt-6-astra": "openai",
+        "codex-gpt-6-3-astra": "openai",
         "cursor-composer-2-5": "cursor",
         "pi-gpt-6-1-sol": "openai",
-        "pi-gpt-5-6-terra": "openai",
-        "pi-gpt-5-6-luna": "openai",
-        "pi-gpt-6-astra": "openai",
+        "pi-gpt-6-3-astra": "openai",
     }
 
     assert {key: item.provider for key, item in roster.offerings.items()} == expected
@@ -384,7 +375,7 @@ def test_every_approved_offering_pins_code_owned_provider_metadata() -> None:
 
 
 def test_snapshot_validation_requires_the_exact_pinned_provider() -> None:
-    snapshot = offerings.load_selected_roster().resolve("pi-gpt-5-6-luna", "max")
+    snapshot = offerings.load_selected_roster().resolve("pi-gpt-6-1-sol", "max")
 
     missing = dict(snapshot)
     missing.pop("provider")
@@ -400,10 +391,6 @@ def test_snapshot_validation_requires_the_exact_pinned_provider() -> None:
     ("offering_id",),
     [
         ("claude-haiku-5-5",),
-        ("codex-gpt-5-6-terra",),
-        ("codex-gpt-5-6-luna",),
-        ("pi-gpt-5-6-terra",),
-        ("pi-gpt-5-6-luna",),
     ],
 )
 def test_high_plus_offerings_reject_efforts_below_high(offering_id: str) -> None:
@@ -424,7 +411,6 @@ def test_opus_offering_allows_medium_but_rejects_low() -> None:
     ("offering_id",),
     [
         ("codex-gpt-6-1-sol",),
-        ("pi-gpt-6-1-sol",),
         ("claudex-gpt-6-1-sol",),
     ],
 )
@@ -452,7 +438,7 @@ def test_public_management_candidates_materialize_in_yaml_order_with_code_owned_
     if role_name == "sentinel":
         assert [candidate["offering_id"] for candidate in candidates] == [
             "cursor-composer-2-5",
-            "pi-gpt-5-6-luna",
+            "pi-gpt-6-1-sol",
             "claude-sonnet-5-5",
         ]
         assert candidates[0]["expected_agent"] == "cursor"
@@ -462,8 +448,8 @@ def test_public_management_candidates_materialize_in_yaml_order_with_code_owned_
         assert "default" not in candidates[0]["command"]
         assert candidates[1]["expected_agent"] == "pi"
         assert candidates[1]["expected_process"] == "pi"
-        assert "openai-codex/gpt-5.6-luna" in candidates[1]["command"]
-        assert "--thinking max" in candidates[1]["command"]
+        assert "openai-codex/gpt-6.1-sol" in candidates[1]["command"]
+        assert "--thinking low" in candidates[1]["command"]
         assert candidates[2]["expected_agent"] == "claude"
         assert "--model claude-sonnet-5-5" in candidates[2]["command"]
         assert "--effort medium" in candidates[2]["command"]
@@ -473,20 +459,20 @@ def test_public_management_candidates_materialize_in_yaml_order_with_code_owned_
     if role_name == "account_manager":
         assert [candidate["offering_id"] for candidate in candidates] == [
             "cursor-composer-2-5",
-            "pi-gpt-5-6-luna",
+            "pi-gpt-6-1-sol",
             "claude-sonnet-5-5",
         ]
         assert candidates[0]["command"].startswith("cursor-agent --force --trust")
         assert "--model composer-2.5" in candidates[0]["command"]
-        assert "openai-codex/gpt-5.6-luna" in candidates[1]["command"]
-        assert "--thinking high" in candidates[1]["command"]
+        assert "openai-codex/gpt-6.1-sol" in candidates[1]["command"]
+        assert "--thinking low" in candidates[1]["command"]
         assert "--model claude-sonnet-5-5" in candidates[2]["command"]
         assert role["command"] == candidates[0]["command"]
         return
 
     assert [candidate["offering_id"] for candidate in candidates] == [
         "claude-sonnet-5-5",
-        "pi-gpt-5-6-luna",
+        "pi-gpt-6-1-sol",
     ]
     assert [candidate["provider"] for candidate in candidates] == [
         "anthropic",
@@ -499,8 +485,8 @@ def test_public_management_candidates_materialize_in_yaml_order_with_code_owned_
     assert "--effort medium" in candidates[0]["command"]
     assert candidates[1]["expected_agent"] == "pi"
     assert candidates[1]["expected_process"] == "pi"
-    assert "openai-codex/gpt-5.6-luna" in candidates[1]["command"]
-    assert "--thinking high" in candidates[1]["command"]
+    assert "openai-codex/gpt-6.1-sol" in candidates[1]["command"]
+    assert "--thinking low" in candidates[1]["command"]
     assert role["command"] == candidates[0]["command"]
 
 
@@ -547,7 +533,7 @@ def test_standard_render_preserves_the_roster_except_supervision_policy_and_adde
     )
     rendered = rendered.split("\n# Standalone Flow 1 sweeps;")[0]
     assert hashlib.sha256(rendered.encode()).hexdigest() == (
-        "9ec8a4d160f03983e687765927f3dc02cf1ed9058e1aa305f7100b0667586b72"
+        "e53bbc6553c89a60a6ebc8fc5789d61b7b7789db46e72cf97fd428c0a6d680aa"
     )
 
 

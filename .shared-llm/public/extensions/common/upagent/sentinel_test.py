@@ -366,14 +366,20 @@ def test_the_first_action_watcher_relays_the_worker_address(
 
 
 def _claimed_request(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, cwd: Path | None = None, public_layout: bool = False
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    cwd: Path | None = None,
+    public_layout: bool = False,
 ) -> tuple[Any, dict, str, Any]:
     """One submitted, claimed order with its lease manifest, hub outside the worktree."""
     monkeypatch.setenv("UPAGENT_HUB_DIR", str(tmp_path / "hub"))
     ledger = recruiter.JobLedger()
     worktree = cwd or (tmp_path / "wt")
     worktree.mkdir(exist_ok=True)
-    request_dir = tmp_path / "public" / "requests" / "hold-test" if public_layout else worktree
+    request_dir = (
+        tmp_path / "public" / "requests" / "hold-test" if public_layout else worktree
+    )
     request_dir.mkdir(parents=True, exist_ok=True)
     instructions = request_dir / ("prompt.md" if public_layout else "instructions.md")
     if public_layout:
@@ -797,7 +803,8 @@ def test_complete_closeout_checks_empty_findings_against_the_report(
     manifest.artifact("handoff").staging_path.write_text("# CLEARED\n")
     prompts: list[str] = []
     monkeypatch.setattr(
-        recruiter, "_submit_agent_prompt",
+        recruiter,
+        "_submit_agent_prompt",
         lambda address, message, **kwargs: prompts.append(message),
     )
     watch.closeout_path.write_text(json.dumps(_closeout(order)))
@@ -839,7 +846,9 @@ def test_an_invalid_complete_is_rejected_with_one_more_landing_round(
     assert watch.poll() == "complete"
 
 
-def _never_idle_sentinel(monkeypatch: pytest.MonkeyPatch) -> tuple[list[float], list[str]]:
+def _never_idle_sentinel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[list[float], list[str]]:
     """A watching Sentinel sits in its wake-wait, so Herdr never reports it idle. Fake
     clock: an idle wait burns its whole timeout, then fails."""
     blocked_seconds = [0.0]
@@ -2378,7 +2387,9 @@ def test_closing_the_sentinel_tightens_a_closeout_the_watch_never_read(
     assert _mode(late) == 0o600
 
 
-def test_sentinel_receipt_cleanup_reports_the_real_close_not_the_defensive_one() -> None:
+def test_sentinel_receipt_cleanup_reports_the_real_close_not_the_defensive_one() -> (
+    None
+):
     closed = {"status": "closed", "worker_pane": "s1", "verified_absent": True}
     absent = {"status": "not-created", "worker_pane": None, "verified_absent": True}
     failed = {"status": "cleanup-failed", "worker_pane": "s0", "verified_absent": False}
@@ -2801,10 +2812,10 @@ def test_public_sentinel_candidates_preserve_order_and_filter_the_worker_provide
 
     assert [item.offering_id for item in anthropic] == [
         "cursor-composer-2-5",
-        "pi-gpt-5-6-luna",
+        "pi-gpt-6-1-sol",
     ]
     assert [item.offering_id for item in cursor] == [
-        "pi-gpt-5-6-luna",
+        "pi-gpt-6-1-sol",
         "claude-sonnet-5-5",
     ]
     assert [item.offering_id for item in openai] == [
@@ -2813,7 +2824,7 @@ def test_public_sentinel_candidates_preserve_order_and_filter_the_worker_provide
     ]
     assert [item.offering_id for item in openrouter] == [
         "cursor-composer-2-5",
-        "pi-gpt-5-6-luna",
+        "pi-gpt-6-1-sol",
         "claude-sonnet-5-5",
     ]
 
@@ -2852,7 +2863,7 @@ def test_sentinel_startup_failure_falls_back_in_candidate_order(
 
     assert attempted == ["cursor-agent", "pi"]
     assert started == {"pane": "sentinel-pi"}
-    assert selected.offering_id == "pi-gpt-5-6-luna"
+    assert selected.offering_id == "pi-gpt-6-1-sol"
     failures = [
         item
         for item in ledger.events(key)
@@ -2904,7 +2915,7 @@ def test_sentinel_candidate_exhaustion_is_explicit_and_records_every_failure(
     ]
     assert [item["offering_id"] for item in failures] == [
         "cursor-composer-2-5",
-        "pi-gpt-5-6-luna",
+        "pi-gpt-6-1-sol",
     ]
     assert all(item["attempt"] == 2 for item in failures)
 
@@ -3737,21 +3748,33 @@ def live_stalled_worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request
     import sys
 
     wall_time = time.time
-    ledger, order, key, manifest = _claimed_request(tmp_path, monkeypatch, public_layout=True)
+    ledger, order, key, manifest = _claimed_request(
+        tmp_path, monkeypatch, public_layout=True
+    )
     watch, prompts = _nudgeable(ledger, order, key, manifest, monkeypatch)
     _exhaust_nudges(watch, monkeypatch)
     monkeypatch.setattr(recruiter.nudge_authority.time, "time", wall_time)
     mode = getattr(request, "param", "none")
     child_file = tmp_path / "child.pid"
     action_ns = time.time_ns() - 2_000_000_000
-    child_code = "while True: pass" if mode in ("cpu", "old-cpu") else "import time; time.sleep(30)"
-    argv = [
-        sys.executable, "-c",
-        "import subprocess,sys; from pathlib import Path; "
-        "p=subprocess.Popen([sys.executable,'-c',sys.argv[2],'codex-code-mode-host']); "
-        "Path(sys.argv[1]).write_text(str(p.pid)); p.wait()",
-        str(child_file), child_code,
-    ] if mode != "none" else ["sleep", "30"]
+    child_code = (
+        "while True: pass"
+        if mode in ("cpu", "old-cpu")
+        else "import time; time.sleep(30)"
+    )
+    argv = (
+        [
+            sys.executable,
+            "-c",
+            "import subprocess,sys; from pathlib import Path; "
+            "p=subprocess.Popen([sys.executable,'-c',sys.argv[2],'codex-code-mode-host']); "
+            "Path(sys.argv[1]).write_text(str(p.pid)); p.wait()",
+            str(child_file),
+            child_code,
+        ]
+        if mode != "none"
+        else ["sleep", "30"]
+    )
     worker = subprocess.Popen(argv, start_new_session=True)
     try:
         if mode != "none":
@@ -3763,8 +3786,13 @@ def live_stalled_worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request
             time.sleep(0.1)
         if mode == "old-cpu":
             action_ns = time.time_ns()
-        ledger._event(key, recruiter.FIRST_ACTION_EVENT, at_ns=action_ns,
-                      attempt=1, worker_pane="worker-pane")
+        ledger._event(
+            key,
+            recruiter.FIRST_ACTION_EVENT,
+            at_ns=action_ns,
+            attempt=1,
+            worker_pane="worker-pane",
+        )
         health = {
             "pane_id": "worker-pane",
             "process_pid": worker.pid,
@@ -3773,7 +3801,9 @@ def live_stalled_worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request
             "generation": 1,
         }
         assert health["process_start_time"]
-        recruiter.JobLedger._write_json(ledger.request_dir(key) / "worker-health.json", health)
+        recruiter.JobLedger._write_json(
+            ledger.request_dir(key) / "worker-health.json", health
+        )
         # The normal poll samples jobs before any Sentinel closeout exists.
         assert watch.poll() is None
         if mode != "none":
@@ -3822,7 +3852,10 @@ def test_stalled_hold_does_not_accept_empty_findings_until_report_is_cleared(
     assert watch.poll() is None
     assert watch.closeout_path.is_file() and worker.poll() is None
     assert "worker-stall-held" in _events(ledger, key)
-    assert recruiter._salvage_staged_result_state(result_path, order, manifest) == "inconsistent"
+    assert (
+        recruiter._salvage_staged_result_state(result_path, order, manifest)
+        == "inconsistent"
+    )
 
     report.write_text("# Review\n\nVERDICT: CLEARED\n")
     watch._next_stall_probe = 0
@@ -3831,7 +3864,9 @@ def test_stalled_hold_does_not_accept_empty_findings_until_report_is_cleared(
     assert not watch.closeout_path.exists()
     assert "worker-nudge-superseded" in _events(ledger, key)
     assert "worker-stall-released" in _events(ledger, key)
-    assert recruiter._salvage_staged_result_state(result_path, order, manifest) == "valid"
+    assert (
+        recruiter._salvage_staged_result_state(result_path, order, manifest) == "valid"
+    )
     assert json.loads(result_path.read_text())["findings"] == []
 
 
@@ -3844,7 +3879,9 @@ def test_stalled_exact_live_worker_with_descendant_is_held(live_stalled_worker):
     assert holds[-1]["descendant_pid"] == int(child_file.read_text())
 
 
-@pytest.mark.parametrize("probe_overruns,already_held", [(False, True), (True, True), (True, False)])
+@pytest.mark.parametrize(
+    "probe_overruns,already_held", [(False, True), (True, True), (True, False)]
+)
 def test_stalled_hold_does_not_extend_hard_wait_deadline(
     live_stalled_worker, monkeypatch, probe_overruns, already_held
 ):
@@ -3856,10 +3893,16 @@ def test_stalled_hold_does_not_extend_hard_wait_deadline(
         assert watch.poll() is None
     clock = [1000.0]
     monkeypatch.setattr(recruiter.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(recruiter.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(
+        recruiter.time,
+        "sleep",
+        lambda seconds: clock.__setitem__(0, clock[0] + seconds),
+    )
     if probe_overruns:
         watch._next_stall_probe = 0
-        monkeypatch.setattr(watch, "_probe_stall_job", lambda: clock.__setitem__(0, clock[0] + 0.031))
+        monkeypatch.setattr(
+            watch, "_probe_stall_job", lambda: clock.__setitem__(0, clock[0] + 0.031)
+        )
     with pytest.raises(recruiter.AgentWaitTimeout):
         recruiter._wait_for_interactive_completion(
             "worker-pane",
@@ -3870,7 +3913,10 @@ def test_stalled_hold_does_not_extend_hard_wait_deadline(
             herdr_session="default",
         )
     if already_held:
-        assert _event(ledger, key, "worker-stall-released")["reason"] == "hard wait deadline reached"
+        assert (
+            _event(ledger, key, "worker-stall-released")["reason"]
+            == "hard wait deadline reached"
+        )
     else:
         assert "worker-stall-held" not in _events(ledger, key)
     assert worker.poll() is None
@@ -3919,7 +3965,11 @@ def test_fresh_hub_request_files_do_not_hold_live_worker(live_stalled_worker):
     ledger, order, key, manifest, watch, worker, _ = live_stalled_worker
     public_dir = manifest.artifact("result").public_path.parent
     assert public_dir.parent.name == "requests"
-    assert {p.name for p in public_dir.iterdir()} == {"prompt.md", "order.json", "request.json"}
+    assert {p.name for p in public_dir.iterdir()} == {
+        "prompt.md",
+        "order.json",
+        "request.json",
+    }
     assert all(p.stat().st_mtime > time.time() - 900 for p in public_dir.iterdir())
     with pytest.raises(recruiter.SentinelStalledError):
         watch.poll()
@@ -3954,7 +4004,9 @@ def test_blocked_worker_is_not_held_by_recent_staging(live_stalled_worker, monke
     assert "worker-stall-held" not in _events(ledger, key)
 
 
-def test_hold_notifies_once_and_probes_on_15_second_cadence(live_stalled_worker, monkeypatch):
+def test_hold_notifies_once_and_probes_on_15_second_cadence(
+    live_stalled_worker, monkeypatch
+):
     ledger, order, key, manifest, watch, worker, _ = live_stalled_worker
     path = manifest.artifact("result").staging_path
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -3966,7 +4018,9 @@ def test_hold_notifies_once_and_probes_on_15_second_cadence(live_stalled_worker,
     entered = len(ledger.events(key))
     probes = []
     original = watch._probe_stall_job
-    monkeypatch.setattr(watch, "_probe_stall_job", lambda: (probes.append(clock[0]), original()))
+    monkeypatch.setattr(
+        watch, "_probe_stall_job", lambda: (probes.append(clock[0]), original())
+    )
     for _ in range(3):
         clock[0] += 1
         assert watch.poll() is None
@@ -3978,16 +4032,26 @@ def test_hold_notifies_once_and_probes_on_15_second_cadence(live_stalled_worker,
     assert len(probes) == 1
     new = ledger.events(key)[baseline:]
     assert sum(e["event"] == "sentinel-closeout" for e in new) == 1
-    assert sum(e["event"] == "nudge" and e["outcome"] == "cap-exhausted" for e in new) == 1
+    assert (
+        sum(e["event"] == "nudge" and e["outcome"] == "cap-exhausted" for e in new) == 1
+    )
     assert sum(e["event"] == "worker-stall-held" for e in new) == 1
-    notices = [e for e in new if e["event"] == "requester-message" and e["message_type"] == "worker-stall-held"]
+    notices = [
+        e
+        for e in new
+        if e["event"] == "requester-message"
+        and e["message_type"] == "worker-stall-held"
+    ]
     assert len(notices) == 1
     assert "recent worker file" in Path(notices[0]["message_path"]).read_text()
     os.utime(path, (time.time() - 1000, time.time() - 1000))
     clock[0] += 15
     with pytest.raises(recruiter.SentinelStalledError):
         watch.poll()
-    assert "no recent worker files" in _event(ledger, key, "worker-stall-released")["reason"]
+    assert (
+        "no recent worker files"
+        in _event(ledger, key, "worker-stall-released")["reason"]
+    )
 
 
 def test_cancellation_releases_hold_before_next_probe(live_stalled_worker):
@@ -4001,11 +4065,19 @@ def test_cancellation_releases_hold_before_next_probe(live_stalled_worker):
     state["state"] = "cancelling"
     state_path.write_text(json.dumps(state))
     assert watch.poll() is None
-    assert _event(ledger, key, "worker-stall-released")["reason"] == "request state is cancelling"
+    assert (
+        _event(ledger, key, "worker-stall-released")["reason"]
+        == "request state is cancelling"
+    )
 
 
-@pytest.mark.parametrize("error", [subprocess.CalledProcessError(1, "ps"), subprocess.TimeoutExpired("ps", 2)])
-def test_failed_process_snapshot_is_no_hold_signal(live_stalled_worker, monkeypatch, error):
+@pytest.mark.parametrize(
+    "error",
+    [subprocess.CalledProcessError(1, "ps"), subprocess.TimeoutExpired("ps", 2)],
+)
+def test_failed_process_snapshot_is_no_hold_signal(
+    live_stalled_worker, monkeypatch, error
+):
     ledger, order, key, manifest, watch, worker, _ = live_stalled_worker
     run = subprocess.run
 
@@ -4028,7 +4100,11 @@ def test_unconfirmed_nudge_spends_rung_without_claiming_delivery(tmp_path, monke
     clock = [1000.0]
     monkeypatch.setattr(recruiter.time, "time", lambda: clock[0])
     monkeypatch.setattr(recruiter.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(recruiter.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(
+        recruiter.time,
+        "sleep",
+        lambda seconds: clock.__setitem__(0, clock[0] + seconds),
+    )
     sent = []
 
     def herdr(*args, **kwargs):
@@ -4052,14 +4128,21 @@ def test_unconfirmed_nudge_spends_rung_without_claiming_delivery(tmp_path, monke
         assert watch.poll() is None
         state = json.loads(_nudge_state_path(watch).read_text())["continue"]
         assert len(state["nudges"]) == ordinal
-        assert all(n["state"] == "delivery-unconfirmed" and not n["delivered"] for n in state["nudges"])
+        assert all(
+            n["state"] == "delivery-unconfirmed" and not n["delivered"]
+            for n in state["nudges"]
+        )
         assert _event(ledger, key, "nudge")["outcome"] == "delivery-unconfirmed"
         clock[0] += 1000
     watch.closeout_path.write_text(json.dumps(_corroborated_stalled(order)))
     with pytest.raises(recruiter.SentinelStalledError):
         watch.poll()
     assert _event(ledger, key, "nudge")["outcome"] == "cap-exhausted"
-    assert [text for target, text in sent if target == "worker-address"] == ["continue"] * 3
+    assert [text for target, text in sent if target == "worker-address"] == [
+        "continue"
+    ] * 3
     notices = [text for target, text in sent if target == "sentinel-address"]
-    assert len(notices) == 3 and all("delivery is unconfirmed" in text for text in notices)
+    assert len(notices) == 3 and all(
+        "delivery is unconfirmed" in text for text in notices
+    )
     assert "worker-nudge-delivered" not in _events(ledger, key)
