@@ -16,7 +16,7 @@
  * Reviewer protocol (shared by both modes):
  *   Extension → tf-review-request.fifo  — JSON: { type: "code_review", files: Record<filename, content>, plan: string }
  *   Reviewer  → tf-review-response.fifo — JSON: { status: "approved" }
- *                                        |        { status: "issues", escalate: boolean, items: string[] }
+ *                                        |        { status: "issues", escalate: boolean, items: { file, line?, severity, message }[] }
  *
  * FIFOs:
  *   ~/.pi/tf-review-request.fifo   — extension writes, reviewer reads
@@ -90,13 +90,26 @@ interface ReviewApproved {
   status: "approved";
 }
 
+// The shape agents/tf-reviewer.md documents.
+interface ReviewIssue {
+  file: string;
+  line?: number;
+  severity: string;
+  message: string;
+}
+
 interface ReviewIssues {
   status: "issues";
   escalate: boolean;
-  items: string[];
+  items: ReviewIssue[];
 }
 
 type ReviewResponse = ReviewApproved | ReviewIssues;
+
+function formatIssue(issue: ReviewIssue): string {
+  const where = issue.line ? `${issue.file}:${issue.line}` : issue.file;
+  return `${where} [${issue.severity}] ${issue.message}`;
+}
 
 // ─── Extension entry ──────────────────────────────────────────────────────────
 
@@ -165,7 +178,7 @@ export default function (pi: ExtensionAPI) {
       fs.rmSync(AUTO_PLAN_FILE, { force: true });
       const subject = autoSubject ? `"${autoSubject}"` : "the Terraform infrastructure you describe";
       ctx.ui.notify(
-        `tf:auto: Pi will work out the plan for ${subject} with you here, then implement the .tf files and route them to the reviewer.`,
+        `tf:auto: Pi will work out the plan for ${subject} with you here, then implement the .tf files and route them to the reviewer. Send your next message to start.`,
         "info"
       );
     },
@@ -299,19 +312,20 @@ export default function (pi: ExtensionAPI) {
     }
 
     if (response.status === "issues") {
+      const issues = response.items.map(formatIssue);
       if (!response.escalate) {
-        pendingIssues = response.items;
-        const issueList = response.items.map((i) => `  - ${i}`).join("\n");
+        pendingIssues = issues;
+        const issueList = issues.map((i) => `  - ${i}`).join("\n");
         return {
           block: true,
           reason: `Reviewer found ${response.items.length} issue(s). Fix them and run echo TF_REVIEW_READY again:\n\n${issueList}`,
         };
       }
 
-      const issueList = response.items.map((i) => `  - ${i}`).join("\n");
+      const issueList = issues.map((i) => `  - ${i}`).join("\n");
       const confirmUI = ctx?.ui?.confirm;
       if (typeof confirmUI !== "function") {
-        pendingIssues = response.items;
+        pendingIssues = issues;
         return {
           block: true,
           reason: `Reviewer escalated ${response.items.length} issue(s) for human review. No UI available — fix before proceeding:\n\n${issueList}`,
@@ -334,7 +348,7 @@ export default function (pi: ExtensionAPI) {
         return { block: true, reason: "Approved by human override." };
       }
 
-      pendingIssues = response.items;
+      pendingIssues = issues;
       return {
         block: true,
         reason: `Human review rejected. Fix the following before signalling ready again:\n\n${issueList}`,

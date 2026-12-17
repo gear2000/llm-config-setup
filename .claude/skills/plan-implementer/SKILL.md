@@ -35,6 +35,8 @@ For these packets only, delegate **all** production coding, fixes, validation an
 
 Slice the plan into Recruiter hires using the **Worker hire contract** below. Prefer workers so this pane stays small.
 
+**Size the slice to the seat.** Most hires should land on the cheaper seats in `staffing-guide.yaml` (Luna, Sonnet, Opus, Sol). Those models write clean code but lose the long horizon: given a wide brief they do too much and invent structure. So cut the plan into slices with one goal, one module or package, and done-conditions a command can check, and give each slice enough context to see the agreed work without asking it to hold the whole plan. Reserve Astra and Fable for slices that truly need cross-module reasoning or adversarial review. Consult `model-picker` before every hire; when it says `split-first`, split. Every hire is a work order for one small thing, not a delegation of a phase.
+
 Hire independent reviewers the same way when a slice needs a check. Consult specialists with `just upagent-consult` when a listed specialist owns the area (`just upagent-specialists` is the phone book). Ordinary workers must not nest-hire; only this controller places work orders (consults excepted, through the Recruiter).
 
 You may write code yourself only when a hire is the wrong tool. Record that choice in `implementer-status.md`.
@@ -88,7 +90,11 @@ Use the public façade. Place work only with `just upagent request`.
 
 ## Select offering, effort, persona
 
-1. Run `just upagent lists --type offerings --json`. Pick one existing id and one effort that offering permits. Do not invent an id.
+1. **Consult `model-picker` before every hire.** Send it the draft brief and the role (`coder`, `reviewer`, `checks`, `auditor`) through `just upagent-consult`. Use the `offering` and `effort` it returns. It reads `staffing-guide.yaml`; you do not pick a seat yourself, and you do not raise its effort.
+   - `requires_approval: true` → ask the human through the HIL before hiring that seat, quoting the picker's reason and its cheaper alternative. Hire the alternative if the human says no or does not answer.
+   - `fit: split-first` → re-brief as the slices it proposes, each hired on its own seat. Hiring the whole brief anyway needs one line in the brief saying why.
+   - If you hire above the recommended seat, write the reason in the brief. The picker's JSON is recorded with the hire.
+   - The picker is unreachable → run `just upagent lists --type offerings --json` and take the kind's seat straight from `staffing-guide.yaml`. Do not invent an id.
 2. Pick one existing persona from the repository/home agent definitions. Fail loud if it does not exist. Typical: a domain agent for implementation, `reviewer` or `adversarial-evaluator` for independent review. Do not create a persona.
 3. `--offering` on `/plan-implementer` is this controller's model, not the worker's. Choose worker offerings independently.
 
