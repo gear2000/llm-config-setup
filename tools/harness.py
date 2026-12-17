@@ -2182,6 +2182,8 @@ LEGACY_RUNNER_SKILL_MARKERS = {
     "meta-cc-plan-and-grill": ("name: meta-cc-plan-and-grill",),
     "meta-plan-check": ("name: meta-plan-check",),
     "meta-plan-convert": ("name: meta-plan-convert",),
+    "grill-me": ("name: grill-me\ndescription: Interview the user about a plan or design until shared",),
+    "prd-to-plan": ("name: prd-to-plan\ndescription: Turn a PRD into a multi-phase implementation plan",),
 }
 
 
@@ -3323,16 +3325,12 @@ GLOBAL_CONVENTION_SKILLS = {
     "backend": "compose/global/backend.yaml",
     "golang": "compose/global/golang.yaml",
     "herdr": "compose/global/herdr.yaml",
-    "clickhouse": "compose/global/clickhouse.yaml",
-    "kafka": "compose/global/kafka.yaml",
-    "lucidchart": "compose/global/lucidchart.yaml",
     "drawio": "compose/global/drawio.yaml",
     "create-html": "compose/global/create-html.yaml",
 }
 
 # Home-dir skill names to prune when found (matched by their SKILL.md `name:` so we
-# never delete a foreign dir of the same name). The redundant meta wrapper is retired now;
-# other legacy planner names remain one-release aliases.
+# never delete a foreign dir of the same name).
 DEPRECATED_GLOBAL_SKILLS: tuple[str, ...] = ("meta-cc-plan-and-grill",)
 
 

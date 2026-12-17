@@ -283,10 +283,10 @@ After Lavish, re-apply the ASCII-tree policy in [docs/SKILL-CUSTOMIZATIONS.md](d
 These arrive when `just update` runs the global step (`-g` is set). Do **not** `npx skills add` them:
 
 - **unslop** (slash-command skill; also used by `plain-speech`)
-- `herdr`, `python`, `nextjs`, `backend`, `golang`, `clickhouse`, `kafka`, `lucidchart`, `drawio`, `create-html`
+- `herdr`, `python`, `nextjs`, `backend`, `golang`, `drawio`, `create-html`
 - routed slash commands (`/cc-*`, `/do-*`, and the common set)
 
-Claude Code `settings.template.json` enables the official plugins `frontend-design` and `superpowers` when `~/.claude/settings.json` is first scaffolded. That is not `just misc`.
+Claude Code `settings.template.json` enables the official plugin `frontend-design` when `~/.claude/settings.json` is first scaffolded. That is not `just misc`.
 
 ---
 
@@ -303,7 +303,7 @@ The engine lives **only** in the kit and is never copied into your repo. You dri
    just configure -g cc,pi
    ```
 
-   The home skills/runtime part of the **global** step (enabled by `-g`) installs the general home skills (`python`/`nextjs`/`backend`/`golang`/`herdr`/`clickhouse`/`kafka`/`lucidchart`/`drawio`/`create-html`) plus routed slash-command skills (including **unslop**) into `~/.claude/skills`, `~/.pi/agent/skills`, and `~/.agents/skills`. Pi workflow-suite commands are `/do-research`, `/do-plan`, `/do-implement`, and `/do-convert`; Claude Code gets the matching `/cc-research`, `/cc-plan`, `/cc-implement`, `/cc-convert`, plus Claude-only `/hil`. `/cc-full` and `/do-full` are disabled. Legacy planish / plan-and-grill / meta names are one-release warning aliases. It also installs the generic agents (see the Inventory section in README) into `~/.claude/agents` and `~/.pi/agent/agents`, the Pi extensions and themes into `~/.pi`, and the Claude hooks/statusline/settings into `~/.claude`. Codex/`cursor` receive skills only; UpAgent is the routed path to the matching specialist persona. It is idempotent and non-clobbering.
+   The home skills/runtime part of the **global** step (enabled by `-g`) installs the general home skills (`python`/`nextjs`/`backend`/`golang`/`herdr`/`drawio`/`create-html`) plus routed slash-command skills (including **unslop**) into `~/.claude/skills`, `~/.pi/agent/skills`, and `~/.agents/skills`. Pi gets `/do-convert`; Claude Code gets the matching `/cc-convert`, plus Claude-only `/hil`. It also installs the generic agents (see the Inventory section in README) into `~/.claude/agents` and `~/.pi/agent/agents`, the Pi extensions and themes into `~/.pi`, and the Claude hooks/statusline/settings into `~/.claude`. Codex/`cursor` receive skills only; UpAgent is the routed path to the matching specialist persona. It is idempotent and non-clobbering.
 
 2. **UpAgent hub (new installs).** The safe default is the `standard` UpAgent roster (`offering_sets: [standard]`). The global step materializes the machine roster at `~/.shared-llm/generated/extensions/common/upagent/offerings.yaml` on every `just update`, even when no global harness is selected. The hub **requires Herdr 0.9.5** from step 0.
 

@@ -16,26 +16,9 @@ PUBLIC = ROOT / ".shared-llm/public"
 RECIPES = PUBLIC / "compose/slash-commands"
 LAYERS = PUBLIC / "layers/slash-commands"
 
-PLAN_COMMANDS = {
-    "cc-plan": LAYERS / "common/claude/cc-plan/command.md",
-    "do-plan": LAYERS / "common/common/do-plan/command.md",
-}
 CONVERT_COMMANDS = {
     "cc-convert": LAYERS / "common/claude/cc-convert/command.md",
     "do-convert": LAYERS / "common/common/do-convert/command.md",
-}
-IMPLEMENT_COMMANDS = {
-    "cc-implement": LAYERS / "common/claude/cc-implement/command.md",
-    "do-implement": LAYERS / "common/common/do-implement/command.md",
-}
-FULL_COMMANDS = {
-    "cc-full": LAYERS / "common/claude/cc-full/command.md",
-    "do-full": LAYERS / "common/common/do-full/command.md",
-}
-ALIASES = {
-    "cc-plan-and-grill": LAYERS / "common/claude/cc-plan-and-grill/command.md",
-    "cc-planish": LAYERS / "common/claude/cc-planish/command.md",
-    "do-plan-and-grill": LAYERS / "common/common/do-plan-and-grill/command.md",
 }
 
 FORBIDDEN = ("rphase-create", "rphase-run", "rphase-unblock", "cc-loop", "do-loop")
@@ -72,27 +55,6 @@ ROUTE_LEAD_EXAMPLES = (
     LAYERS / "common/common/meta-runner-phase-protocol.md",
 )
 PHASE_EVALUATOR_SOURCE = PUBLIC / "layers/agents/common/phase-evaluator.md"
-
-
-def test_plan_commands_own_grill_design_and_two_round_plan_adversary() -> None:
-    for name, path in PLAN_COMMANDS.items():
-        text = (
-            path.read_text()
-            + "\n"
-            + (LAYERS / "common/common/plan-core.md").read_text()
-        )
-        assert "Planish" in text, name
-        assert "conditionally" in text or "conditional design" in text, name
-        assert "--adversarial-iterations N" in text, name
-        assert "defaults to `2`" in text, name
-        assert "N=0" in text, name
-        assert "Cap unattended review at `4`" in text, name
-        assert "plan-adversary" in text, name
-        assert "human-decision-required" in text, name
-        assert "plan-candidate-vN.md" in text, name
-        assert "final human approval" in text, name
-        assert "Do not create `route.yaml`" in text, name
-        assert "/hil --plan <plan.md>" in text, name
 
 
 def test_convert_commands_share_herdr_core_and_design_required_contract() -> None:
@@ -215,38 +177,6 @@ def test_phase_high_workflows_name_the_exact_pi_sol_reviewer() -> None:
     assert coder("phase-high-Opus") == "claude-opus-5-5"
 
 
-def test_direct_implement_commands_do_not_decompose_for_herdr() -> None:
-    core = (LAYERS / "common/common/implement-core.md").read_text()
-    for name, path in IMPLEMENT_COMMANDS.items():
-        text = path.read_text() + "\n" + core
-        assert "approved" in text, name
-        assert "Do not decompose it for Herdr" in text, name
-        assert "Do not create `route.yaml`" in text, name
-        assert "Do not call `/cc-convert`" in text, name
-
-
-def test_full_commands_are_disabled_stops() -> None:
-    for name, path in FULL_COMMANDS.items():
-        text = path.read_text()
-        assert "disabled" in text, name
-        assert "/hil --plan <plan.md>" in text, name
-        assert "Do not call" in text, name
-        assert "Do not plan, convert, implement, or start a run." in text, name
-
-
-def test_aliases_are_warning_delegate_only() -> None:
-    for name, path in ALIASES.items():
-        text = path.read_text()
-        assert "WARNING:" in text, name
-        assert (
-            "alias" in text.lower() or "Deprecated" in text or "deprecated" in text
-        ), name
-        assert "Do not" in text, name
-        assert "route.todo.yaml" not in text, name
-    assert "/cc-plan <same arguments>" in ALIASES["cc-plan-and-grill"].read_text()
-    assert "/do-plan <same arguments>" in ALIASES["do-plan-and-grill"].read_text()
-
-
 def _assert_no_retired_execution_instructions(path: Path, text: str) -> None:
     for instruction in RETIRED_EXECUTION_INSTRUCTIONS:
         assert instruction not in text, f"{path} still instructs {instruction}"
@@ -254,10 +184,7 @@ def _assert_no_retired_execution_instructions(path: Path, text: str) -> None:
 
 def test_active_surfaces_have_no_old_runner_instructions() -> None:
     for path in (
-        *PLAN_COMMANDS.values(),
         *CONVERT_COMMANDS.values(),
-        *IMPLEMENT_COMMANDS.values(),
-        *FULL_COMMANDS.values(),
         *HERDR_SKILLS,
         ROOT_JUSTFILE,
     ):
@@ -274,22 +201,11 @@ def test_recipe_inventory_has_new_surface_and_retired_meta_wrapper_removed() -> 
         "cc-convert",
         "cc-convert-pattern-10",
         "cc-convert-pattern-20",
-        "cc-full",
-        "cc-implement",
-        "cc-plan",
-        "cc-plan-and-grill",
-        "cc-planish",
-        "cc-research",
     }
     assert do_commands == {
         "do-convert",
         "do-convert-pattern-10",
         "do-convert-pattern-20",
-        "do-full",
-        "do-implement",
-        "do-plan",
-        "do-plan-and-grill",
-        "do-research",
     }
     assert {"tui-control", "phase-leader", "plan-implementer"} <= recipes
     assert (RECIPES / "common/claude/hil.yaml").is_file()

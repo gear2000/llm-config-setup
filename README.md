@@ -299,7 +299,7 @@ A destination composes the **consumer-relevant** recipe groups: public root `CLA
 
 `just update` (or `just global` on its own) materializes the machine-wide UpAgent offering policy, using `[standard]` unless `upagent:` overrides it. When `~/.shared-llm.yaml` also has a `global:` list, it installs the pieces that live in `$HOME` and apply across every project. Each is foreign-safe: it never clobbers a divergent or foreign file, leaving it untouched with a warning.
 
-1. **General home skills** — composes the `global/` recipes (`python`, `nextjs`, `backend`, `golang`, `herdr`, `clickhouse`, `kafka`, `lucidchart`, `drawio`, `create-html`) and the routed slash-command skills, syncs each into the durable per-machine generated tree (`~/.shared-llm/generated/skills/`), and **symlinks** it into the home skill dir every wanted harness reads: `~/.claude/skills/`, `~/.pi/agent/skills/`, `~/.agents/skills` (Codex). `readlink` on any home skill answers "generated or handwritten"; a byte-identical pre-existing copy from the old copy mechanism is upgraded to a link in place. The workflow-suite commands are `/do-plan`, `/do-implement`, and `/do-convert` on Pi, with matching `/cc-plan`, `/cc-implement`, `/cc-convert`, and Claude-only `/hil` on Claude Code. `/cc-full` and `/do-full` are disabled. Legacy planish / plan-and-grill / meta names are one-release warning aliases.
+1. **General home skills** — composes the `global/` recipes (`python`, `nextjs`, `backend`, `golang`, `herdr`, `drawio`, `create-html`) and the routed slash-command skills, syncs each into the durable per-machine generated tree (`~/.shared-llm/generated/skills/`), and **symlinks** it into the home skill dir every wanted harness reads: `~/.claude/skills/`, `~/.pi/agent/skills/`, `~/.agents/skills` (Codex). `readlink` on any home skill answers "generated or handwritten"; a byte-identical pre-existing copy from the old copy mechanism is upgraded to a link in place. The workflow-suite commands are `/do-plan`, `/do-implement`, and `/do-convert` on Pi, with matching `/cc-plan`, `/cc-implement`, `/cc-convert`, and Claude-only `/hil` on Claude Code. `/cc-full` and `/do-full` are disabled. Legacy planish / plan-and-grill / meta names are one-release warning aliases.
 2. **The generic agents** — composes the `agents/` recipes (roster and count in the Inventory section), syncs each persona into `~/.shared-llm/generated/agents/`, and symlinks it into the home agent dirs: `~/.claude/agents/` and `~/.pi/agent/agents/`. Codex has no user-agent directory, so agents skip it — the engine never invents one.
 3. **Pi runtime** — copies the bundled Pi extensions, agent personas, and themes into `~/.shared-llm/generated/` and symlinks them from there into `~/.pi/` (reconciling: create / re-point / prune), and scaffolds `~/.pi/agent/settings.json` from the template only if absent.
 4. **Claude runtime** — copies the generic hooks and the statusline into the generated tree and links them into `~/.claude/hooks/` and `~/.claude/statusline.sh`, and scaffolds `~/.claude/settings.json` from `settings.template.json` only if absent — settings stays a **real file** on purpose: Claude Code mutates it at runtime, and a rename-style save would silently replace a symlink.
@@ -398,9 +398,9 @@ Brand-free agent personas the global step copies into `~/.claude/agents/` and `~
 | `upagent-rescuer` | Short-lived advisory salvage assessor hired only for contradictory evidence about a vanished… |
 | `upagent-sentinel` | Per-request UpAgent supervision pane, duty-bound to exactly one worker from liftoff to closeout;… |
 
-### Slash-command skills (55)
+### Slash-command skills (42)
 
-Routed slash-command skills — `do-*` symlinks to Pi only, `cc-*` stays Claude-only. `cc/do-plan`, `cc/do-implement`, `cc/do-convert --herdr`, and Claude-only `/hil` are the primary workflow surface; `/cc-full` and `/do-full` are disabled; old planish/plan-and-grill/meta names are one-release aliases. Other common skills ship to every configured harness. Composed into a destination's `.claude/skills/<name>/SKILL.md`.
+Routed slash-command skills — `do-*` symlinks to Pi only, `cc-*` stays Claude-only. `cc/do-convert --herdr` and Claude-only `/hil` are the primary workflow surface. Other common skills ship to every configured harness. Composed into a destination's `.claude/skills/<name>/SKILL.md`.
 
 | Name | Description |
 | --- | --- |
@@ -409,23 +409,11 @@ Routed slash-command skills — `do-*` symlinks to Pi only, `cc-*` stays Claude-
 | `cc-convert` | Claude Code converter: `/cc-convert --herdr <plan.md>` idempotently decomposes an approved big plan… |
 | `cc-convert-pattern-10` | Separate a plan into work phases and Pattern 10 YAML workflow assignments, grading each phase easy,… |
 | `cc-convert-pattern-20` | Separate a plan into work phases and Pattern 20 YAML workflow assignments, grading each phase easy,… |
-| `cc-full` | Disabled composer. Warns and stops. Use `/cc-plan` then `/hil --plan <plan.md>` for Flow 1… |
-| `cc-implement` | Claude Code direct implementation: implement an approved `plan.md` in one fresh interactive TUI… |
-| `cc-plan` | Claude Code planning front door: research, conditionally resolve design, grill with Planish, run… |
-| `cc-plan-and-grill` | Deprecated alias for `/cc-plan`. Warns, then delegates to the new Claude Code planning front door;… |
-| `cc-planish` | Deprecated alias for `/cc-plan`. Warns, then delegates; Planish remains the visual grill renderer… |
-| `cc-research` | Claude Code research only: produce research.md, with no plan or implementation. Use fresh Explore… |
 | `codex-delegate` | Delegate a routine coding, refactor, investigation, or review slice to Codex CLI as a peer… |
 | `do-convert` | Pi converter: `/do-convert --herdr <plan.md>` idempotently decomposes an approved big plan into… |
 | `do-convert-pattern-10` | Separate a plan into work phases and Pattern 10 YAML workflow assignments, grading each phase easy,… |
 | `do-convert-pattern-20` | Separate a plan into work phases and Pattern 20 YAML workflow assignments, grading each phase easy,… |
-| `do-full` | Disabled composer. Warns and stops. Use `/do-plan`, then a Claude Code `/hil --plan <plan.md>`… |
-| `do-implement` | Pi direct implementation: implement an approved `plan.md` in one fresh interactive TUI path. It… |
-| `do-plan` | Pi planning front door: research, conditionally resolve design, grill with Planish, run exactly two… |
-| `do-plan-and-grill` | Deprecated alias for `/do-plan`. Warns, then delegates to the new Pi planning front door; it no… |
-| `do-research` | Pi research only: produce research.md, with no plan or implementation. Use fresh Explore agents by… |
 | `fail-loud` | Cross-language rule against silent failure. Apply when writing or reviewing any error handling —… |
-| `grill-me` | Interview the user about a plan or design until shared understanding is reached. Use frontier… |
 | `hil` | Human-in-the-loop Claude Code proxy for Flow 1 under HERDR_ENV=1. Relays between the human… |
 | `phase-leader` | Run one canonical plan phase in a cockpit pane under HERDR_ENV=1. Validates route safety, places… |
 | `plain-speech` | How to talk to the user: repo ubiquitous language from CONTEXT.md, Simplified Technical English… |
@@ -442,7 +430,6 @@ Routed slash-command skills — `do-*` symlinks to Pi only, `cc-*` stays Claude-
 | `pr-review` | Review a pinned PR directly for correctness, security, compatibility, integration, tests, and… |
 | `pr-security` | Trace a pinned PR's affected trust boundaries, attacker-controlled inputs, sensitive sinks,… |
 | `pr-tests` | Map a pinned PR's behavior to real entry points and meaningful assertions. Distinguish static… |
-| `prd-to-plan` | Turn a PRD into a multi-phase implementation plan using tracer-bullet vertical slices, saved under… |
 | `qa` | Interactive QA session where the user reports bugs conversationally. Clarifies, explores for… |
 | `refactor-safe` | Refactor existing code without changing behavior: characterize the unchanged implementation first,… |
 | `security` | Generic security best practices. Use when implementing auth flows, secrets management, IAM… |
@@ -456,7 +443,7 @@ Routed slash-command skills — `do-*` symlinks to Pi only, `cc-*` stays Claude-
 | `upagent-pattern-10` | Run an approved plan with one named YAML workflow per phase through Pattern 1 (HIL relay plus… |
 | `upagent-pattern-20` | Run an approved plan with one named YAML workflow per phase from the pane you are in: the HIL hires… |
 | `upagent-pipeline` | Run one issue-sized change end to end through a registry pipeline: optional research and plan… |
-| `upagent-run` | Run one UpAgent task, anchored to your verified live caller pane when invoked inside Herdr, with an… |
+| `upagent-run` | Run one UpAgent task through default Herdr panes or explicit Linux-local Claude `--headless`, with… |
 | `wait-what` | Stop. That last message did not land: re-pitch it in plain speech. |
 | `writing-for-agents` | Writing documents for agents: concise routing pointers, progressive disclosure, completion… |
 <!-- END:inventory -->
@@ -570,7 +557,6 @@ deep-merged — dicts recurse, hook arrays concatenate, scalars overlay-win).
 
 **What it contains:**
 
-- `extensions/do-planish.ts` — The Pi Planish runtime. It registers the browser-backed `planish_grill` and `planish_submit_plan` tools used by `/do-plan` for annotation-only planning pages: sticky notes → Copy Feedback → paste the block back into the TUI. The legacy `/do-planish` slash command is a one-release warning alias to `/do-plan`. URLs honor the `work_log.host` field of `.shared-llm.yaml` (remote/Tailscale sessions).
 - `extensions/context-workflow.ts` — A Pi extension that wraps a structured write→test→review→fix→verify loop. Symlinked into `~/.pi/agent/extensions/` (auto-loaded by the Pi agent on startup).
 - `extensions/auto-compact.ts` — A model-relative context policy for Pi's long-lived TUI and RPC modes. After each `agent_settled` event, it reads Pi's authoritative active-model usage and triggers Pi's native compaction at 50% of the actual context window; print and JSON modes are deliberately excluded because their runtimes dispose immediately after a prompt settles. It does not replace Pi's summarizer: custom instructions focus the native summary on goals, constraints, decisions with rationale, evidence pointers, failed approaches, errors, and next steps. The policy re-arms only after fresh post-compaction usage falls below 50%, uses bounded exponential backoff, reports non-UI errors to stderr, invalidates stale callbacks on session/model changes, and exposes `/auto-compact-status` for inspection. Pi's built-in near-overflow compaction remains enabled as a second safety net.
 - `extensions/disable-amazon-bedrock.ts` - A provider policy that replaces Pi's built-in Amazon Bedrock catalog with an empty model list. Bedrock is absent from model selection, explicit Bedrock selection fails as an unknown provider, and bare Claude aliases resolve only through direct Anthropic rather than silently selecting Bedrock.

@@ -44,7 +44,7 @@ The command is idempotent. Re-running with the same source plan and same explici
    DESIGN_REQUIRED
    ```
 
-   Include the evidence, the unresolved decision, and the instruction to return to `/cc-plan` or `/do-plan`. Do not guess.
+   Include the evidence, the unresolved decision, and the instruction to settle it with the human and update `plan.md`. Do not guess.
 9. Produce a Planish-style static `conversion-review.html` showing the phase split, route choices, independence assumptions, candidate-level gates, and any deferred/not-configured items. The user annotates it and pastes feedback. Iterate until the conversion is approved.
 10. Validate internally using the same runnable rules documented in `.shared-llm/public/llm/pi/common/meta-plan/meta-plan-format.md`. The user does not run a separate check command.
 11. On pass, report the converted run directory and the public launcher:

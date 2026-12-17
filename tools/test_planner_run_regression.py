@@ -18,19 +18,10 @@ HARNESS = TOOLS / "harness.py"
 
 CLAUDE_SKILLS = {
     "cc-convert": ".claude/skills/cc-convert/SKILL.md",
-    "cc-full": ".claude/skills/cc-full/SKILL.md",
-    "cc-implement": ".claude/skills/cc-implement/SKILL.md",
-    "cc-plan": ".claude/skills/cc-plan/SKILL.md",
-    "cc-plan-and-grill": ".claude/skills/cc-plan-and-grill/SKILL.md",
-    "cc-planish": ".claude/skills/cc-planish/SKILL.md",
     "hil": ".claude/skills/hil/SKILL.md",
 }
 PI_SKILLS = {
     "do-convert": ".pi-skills/do-convert/SKILL.md",
-    "do-full": ".pi-skills/do-full/SKILL.md",
-    "do-implement": ".pi-skills/do-implement/SKILL.md",
-    "do-plan": ".pi-skills/do-plan/SKILL.md",
-    "do-plan-and-grill": ".pi-skills/do-plan-and-grill/SKILL.md",
 }
 COMMON_REQUIRED_SKILLS = {
     "tui-control": ".claude/skills/tui-control",
@@ -42,8 +33,20 @@ PI_REQUIRED_SKILLS = {
     **COMMON_REQUIRED_SKILLS,
 }
 FORBIDDEN_SKILL_NAMES = {
+    "cc-full",
+    "cc-implement",
     "cc-loop",
     "cc-oneshot",
+    "cc-plan",
+    "cc-plan-and-grill",
+    "cc-planish",
+    "cc-research",
+    "do-full",
+    "do-implement",
+    "do-plan",
+    "do-plan-and-grill",
+    "do-research",
+    "grill-me",
     "do-loop",
     "do-oneshot",
     "meta-auto-run",
@@ -166,10 +169,7 @@ def test_generated_planner_handoff_and_pi_link_policy(tmp_path: Path) -> None:
 
     for name, relative in CLAUDE_SKILLS.items():
         text = (destination / relative).read_text()
-        if name not in {"cc-plan-and-grill", "cc-planish", "cc-full"}:
-            assert "plan.md" in text, name
-        if name == "cc-full":
-            assert "/hil --plan <plan.md>" in text, name
+        assert "plan.md" in text, name
         if name == "hil":
             assert "just upagent-implementer-start" in text, name
             assert "UPAGENT_CANONICAL_REPO" in text, name
@@ -181,14 +181,9 @@ def test_generated_planner_handoff_and_pi_link_policy(tmp_path: Path) -> None:
 
     for name, relative in PI_SKILLS.items():
         text = (destination / relative).read_text()
-        if name != "do-plan-and-grill":
-            assert "plan.md" in text, name
+        assert "plan.md" in text, name
         assert not (destination / ".claude/skills" / name).exists(), f"{name} leaked to Claude"
 
-    assert "Do not create `route.yaml`" in (destination / ".claude/skills/cc-plan/SKILL.md").read_text()
-    assert "/hil --plan <plan.md>" in (destination / ".claude/skills/cc-plan/SKILL.md").read_text()
-    assert "Do not create `route.yaml`" in (destination / ".pi-skills/do-plan/SKILL.md").read_text()
-    assert "/hil --plan <plan.md>" in (destination / ".pi-skills/do-plan/SKILL.md").read_text()
     assert "DESIGN_REQUIRED" in (destination / ".claude/skills/cc-convert/SKILL.md").read_text()
     assert "DESIGN_REQUIRED" in (destination / ".pi-skills/do-convert/SKILL.md").read_text()
     assert "just run-start" in (destination / ".claude/skills/tui-control/SKILL.md").read_text()

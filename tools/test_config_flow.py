@@ -858,13 +858,13 @@ def test_global_routes_by_scope_and_excludes_do_star_from_cc(tmp_path: Path) -> 
     assert (pi / "qa/SKILL.md").exists()
 
     # do-* workflow commands reach Pi only: not cc, not codex.
-    assert (pi / "do-plan/SKILL.md").exists()
-    assert not (cc / "do-plan").exists(), "do-* must not land in Claude Code home"
-    assert not (codex / "do-plan").exists(), "do-* must not land in Codex home"
+    assert (pi / "do-convert/SKILL.md").exists()
+    assert not (cc / "do-convert").exists(), "do-* must not land in Claude Code home"
+    assert not (codex / "do-convert").exists(), "do-* must not land in Codex home"
 
     # Claude-scoped cc-* command reaches cc only.
-    assert (cc / "cc-plan/SKILL.md").exists()
-    assert not (pi / "cc-plan").exists()
+    assert (cc / "cc-convert/SKILL.md").exists()
+    assert not (pi / "cc-convert").exists()
 
 
 def test_global_respects_configured_harness_subset(tmp_path: Path) -> None:
@@ -1313,9 +1313,9 @@ def test_home_runtime_installs_claude_and_pi_runtime(tmp_path: Path) -> None:
     # Claude settings scaffolded from template.
     assert (home / ".claude/settings.json").exists()
     # Pi extensions symlinked into ~/.pi/agent/extensions.
-    planish_ext = home / ".pi/agent/extensions/do-planish.ts"
+    compact_ext = home / ".pi/agent/extensions/auto-compact.ts"
     provider_policy_ext = home / ".pi/agent/extensions/disable-amazon-bedrock.ts"
-    assert planish_ext.is_symlink()
+    assert compact_ext.is_symlink()
     assert provider_policy_ext.is_symlink()
     # Pi themes use the same durable generated-copy deployment as extensions.
     rose = home / ".pi/agent/themes/rose.json"
@@ -1458,12 +1458,12 @@ def test_home_runtime_exclude_drops_pi_extension(tmp_path: Path) -> None:
         "source": str(m.DEFAULT_SOURCE),
         "global": ["pi"],
         "destinations": [],
-        "exclude": ["llm/pi/common/extensions/do-planish.ts"],
+        "exclude": ["llm/pi/common/extensions/auto-compact.ts"],
     }
     m.do_home_runtime(cfg, _quiet(m))
-    # do-planish.ts excluded, but other extensions still linked (dir not empty)
+    # auto-compact.ts excluded, but other extensions still linked (dir not empty)
     ext = home / ".pi/agent/extensions"
-    assert not (ext / "do-planish.ts").exists(), "excluded extension must not be linked"
+    assert not (ext / "auto-compact.ts").exists(), "excluded extension must not be linked"
     assert ext.is_dir() and any(ext.iterdir()), "other extensions still install"
 
 

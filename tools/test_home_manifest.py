@@ -1298,7 +1298,7 @@ def test_a_link_into_a_managed_checkout_subpath_is_still_ours(tmp_path: Path) ->
     kit = _kit_copy(m, tmp_path)
     family = m.repo_family(kit)
     for rel in (
-        ".shared-llm/public/llm/pi/common/extensions/do-planish.ts",
+        ".shared-llm/public/llm/pi/common/extensions/auto-compact.ts",
         ".shared-llm/public/llm/pi/common/agents/doc-reviewer.md",
         "herdr-config.toml",
     ):

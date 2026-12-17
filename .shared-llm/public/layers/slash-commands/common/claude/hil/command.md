@@ -43,7 +43,7 @@ fi
 3. Refuse before listing or starting unless `--offering` is literally present in the human's invocation. Stop with `ERROR: /hil requires an explicit --offering; supply an id from the plan-implementers list.` Never infer it from context, a previous run, or a default. Require a readable `--plan` file and an explicit `--effort`.
 4. Run `just upagent lists --type plan-implementers --json`. The `--offering` id must exist in that list and `--effort` must be in that offering's `efforts` list. Fail loud if not. Do not use a ClaudeX or other worker-only offering as the controller. If the command fails with `no checked-out main branch UpAgent source found` or `ambiguous checked-out main branch UpAgent sources`, set `CHECKOUT` to this checkout's absolute root. Prefix **every** later `just upagent*` invocation in this pane with `UPAGENT_CANONICAL_REPO="$CHECKOUT"` — Claude Code's Bash tool does not persist `export` across calls. Report that fix rather than the raw traceback. Do not skip the list.
 5. Echo `offering=<id> harness=<harness> effort=<effort> supervise=<bool>` using the literal invocation and validated listing. `supervise=false` only when `--no-supervise` was supplied.
-6. Resolve the run tree next to the plan (or under the plan directory `/cc-plan` already created):
+6. Resolve the run tree next to the plan (or under the plan directory that already exists):
 
    ```text
    <plan-dir>/implementer/<run-id>/
