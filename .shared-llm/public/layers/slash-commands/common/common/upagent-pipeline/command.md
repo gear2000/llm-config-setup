@@ -3,9 +3,8 @@
 Run one issue-sized change end to end through a named pipeline. **This session places every worker order, keeps the run log, holds the human review gate,
 and does the implementation itself.** In Pattern 2, this is the human-started HIL agent.
 
-Route by size. `/cc-plan` is the front door for a big plan that deserves research, design
-resolution, and adversarial grilling. `/upagent-pipeline rpi` is the small loop for one issue —
-research, plan, approve, implement, done.
+Route by size. `/upagent-pipeline rpi` is the small loop for one issue: research, plan, approve,
+implement, done. Settle a big plan with the human first and run the approved `plan.md` through `/hil`.
 
 ## Invocation
 
@@ -37,7 +36,7 @@ research, plan, approve, implement, done.
      a resolvable ref. Never guess which issue a number means, and never write `issue.md` from the
      conversation.
 4. Resolve the work-log directory by running
-   `.shared-llm/public/llm/common/common/planish_resolve.py --topic <issue-slug>` and reading
+   `python3 .shared-llm/public/llm/common/common/planish_resolve.py --topic <issue-slug>` and reading
    `plan_dir` and `host` from its JSON result. Do not reproduce its precedence in prose. Create the
    run tree under `plan_dir`:
 
@@ -93,8 +92,8 @@ that replaces it (`issue-approval`).
 3. **Phase-count gate — mechanical, before anything else reads the plan.** Runs only on a route that
    produced a plan. Count the phases in `plan.md` yourself. Over `max_phases`, refuse to continue:
    append the count and the refusal to `pipeline-log.md` and tell the human the plan is too big for
-   this pipeline, with the two ways forward — re-hire the planner on a narrower issue, or take the
-   work to `/cc-plan`. Do not trim the plan to make it fit. A prose phase limit gets bypassed; this
+   this pipeline, with the two ways forward — re-hire the planner on a narrower issue, or settle
+   a big plan with the human directly. Do not trim the plan to make it fit. A prose phase limit gets bypassed; this
    count is the enforcement.
 4. **Plan approval gate.** Runs only on a route that produced a plan. Present `plan.md` to the human
    (below) and loop revisions — edit `plan.md` yourself for small corrections, or place a fresh
@@ -109,18 +108,23 @@ that replaces it (`issue-approval`).
 6. **Implement.** Implement the approved plan's phases — or the approved approach on a `--skip-plan`
    route — **directly in the worktree**, the way you would any small change: read the code first,
    make the change, run the checks the plan or approach names, preserve unrelated work. No phase
-   leaders, no stage workers, no `route.yaml`, no `/tui-control`. If what was approved turns out to
+   leaders, no stage workers, no `route.yaml`, no `/tui-control`. When the repository's own
+   instructions say the agent talking to the human does not implement, hire one hub worker for this
+   step instead and review what it returns. If what was approved turns out to
    be wrong, go back to the gate with what you found; do not redesign mid-implementation.
 
-**Presenting a gate.** Render the artifact — `plan.md`, or the issue plus your approach — as a
-self-contained HTML page following the shared Planish HTML Grill Contract at
-`.shared-llm/public/llm/common/common/planish-html-grill-contract.md`: annotatable static page,
-sticky notes, Copy Feedback, no in-page submit. For the link, ask the resolver for the page you just
-wrote, handing it back the run directory it already gave you so it reuses that directory instead of
-claiming another:
+**Presenting a gate.** Show the artifact (`plan.md`, or the issue plus your approach) as an ASCII
+tree in the terminal. When it needs a visual or line-by-line annotation, write it as a
+self-contained HTML page in the run directory and open it with the `lavish` skill. The annotations
+come back through that skill's feedback loop, in the live session only. Keep that loop running until
+the human ends it or approves.
+
+For a link that records the page in the work-log, ask the resolver for the page you just wrote,
+handing it back the run directory it already gave you so it reuses that directory instead of claiming
+another. That link is a static copy. It cannot receive annotations, so say so when you give it:
 
 ```text
-.shared-llm/public/llm/common/common/planish_resolve.py \
+python3 .shared-llm/public/llm/common/common/planish_resolve.py \
   --topic <issue-slug> --dir <run-dir> --artifact plan/v<N>/plan.html
 ```
 
@@ -129,8 +133,8 @@ the human exactly the `review_url` that comes back and append nothing to it: wit
 the URL names the directory, and a path you tacked on afterwards is a link nobody tested. When
 `review_url` is null the work-log server is not configured: hand the human the page's absolute file
 path and say so. Never assemble a URL yourself — a directory and a host name do not determine a port
-or a server root, and a fabricated link wastes the human's turn. Give the human the page, end the turn,
-and treat their pasted feedback as the next round. Record every round and the final approval in
+or a server root, and a fabricated link wastes the human's turn. A gate shown only in the terminal
+ends the turn. Either way, treat the human's feedback as the next round. Record every round and the final approval in
 `pipeline-log.md`. No approval, no implementation — on every route.
 
 ## Pipeline: `no-mistakes`
@@ -176,4 +180,4 @@ of a failed stage — that is where the evidence is.
    persona, and `--cwd <worktree>`. No native subagents and no team mode for stage work.
 4. Append to `pipeline-log.md` at every transition, before acting on it.
 5. This command never converts a plan for Herdr, writes a `route.yaml`, or starts `/tui-control`.
-   Work that needs those is too big for this pipeline — take it to `/cc-plan`.
+   Work that needs those is too big for this pipeline — settle a big plan with the human directly.

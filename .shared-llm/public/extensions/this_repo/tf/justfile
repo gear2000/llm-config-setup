@@ -1,6 +1,6 @@
 # Terraform workflow module — imported by the root justfile.
 # Extensions (auto-loaded from ~/.pi/agent/extensions/): tf-implement.ts,
-#   tf-approve.ts, do-planish.ts
+#   tf-approve.ts
 # Agent:      ~/.pi/agent/agents/tf-reviewer.md
 
 # Load a plan and run the implement loop (write reviewed terraform until approved).

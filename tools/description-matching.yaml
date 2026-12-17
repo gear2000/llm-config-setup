@@ -166,13 +166,6 @@ items:
       - "Review public versus this_repo ownership for a skill change."
     should_not_match: "Change application source code in a destination repo."
     routing_words: [shared-llm, skills, agents, public]
-  - name: cc-research
-    source: .shared-llm/public/layers/slash-commands/common/claude/cc-research/description.md
-    should_match:
-      - "Use Claude Code to produce only research.md."
-      - "Launch fresh Explore agents for an investigation with no implementation."
-    should_not_match: "Write the implementation after planning."
-    routing_words: [Claude Code, research.md, Explore, team]
   - name: codex-delegate
     source: .shared-llm/public/layers/slash-commands/common/claude/codex-delegate/description.md
     should_match:
@@ -180,24 +173,10 @@ items:
       - "Ask Codex for peer investigation help."
     should_not_match: "Rescue an emergency failure with a watchdog."
     routing_words: [Delegate, Codex, refactor, investigation]
-  - name: do-research
-    source: .shared-llm/public/layers/slash-commands/common/common/do-research/description.md
-    should_match:
-      - "Use Pi to produce only research.md."
-      - "Run TeamCreate research without planning or implementation."
-    should_not_match: "Implement changes after research."
-    routing_words: [Pi, research.md, Explore, TeamCreate]
-  - name: grill-me
-    source: .shared-llm/public/layers/slash-commands/common/common/grill-me/description.md
-    should_match:
-      - "Interview me until we agree on a design."
-      - "Use frontier rounds and record settled decisions with --docs."
-    should_not_match: "Implement the design without further questions."
-    routing_words: [Interview, plan, frontier, docs]
   - name: hil
     source: .shared-llm/public/layers/slash-commands/common/claude/hil/description.md
     should_match:
-      - "Execute this approved plan.md after /cc-plan."
+      - "Execute this approved plan.md."
       - "Start the HIL relay to a plan-implementer."
     should_not_match: "Control a checked plan.md and route.yaml under a five-stage route."
     routing_words: [HIL, plan.md, HERDR_ENV, plan-implementer]

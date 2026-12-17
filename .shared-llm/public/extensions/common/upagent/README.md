@@ -34,7 +34,7 @@ Pattern 20   Pattern 2 + workflow.yaml: the HIL runs the phases itself, no agent
 ### Pattern 1
 
 ```text
-PLAN      you + Claude Code pane:  /cc-plan  (Pi: /do-plan)  -> plan.md approved
+PLAN      you + an agent settle the plan  -> plan.md approved
 CONVERT   none; Pattern 1 takes plan.md as is, no route.yaml
 LAUNCH    you, in a Herdr Claude Code pane:
           /hil --plan plan.md --offering <implementer-id> --effort <e>
@@ -59,7 +59,7 @@ RUN       this pane hires workers itself, holds the human gate, keeps the run lo
 ### Pattern 3
 
 ```text
-PLAN      /cc-plan -> plan.md approved
+PLAN      you + an agent -> plan.md approved
 CONVERT   /cc-convert --herdr plan.md  (Pi: /do-convert --herdr) -> run dir with plan.md + route.yaml
 LAUNCH    just run-start <run-dir>   -> opens the controller pane running /tui-control
 RUN       controller loops the phases, one /phase-leader pane per phase, Recruiter hires stages
@@ -69,7 +69,7 @@ RUN       controller loops the phases, one /phase-leader pane per phase, Recruit
 ### Pattern 10
 
 ```text
-PLAN      /cc-plan -> plan.md approved
+PLAN      you + an agent -> plan.md approved
 CONVERT   same pane:  /cc-convert-pattern-10 --plan plan.md  (Pi: /do-convert-pattern-10)
             grades phases easy / medium / hard, you approve the split -> workflow.yaml
 LAUNCH    you, in a Herdr Claude Code pane:
@@ -83,7 +83,7 @@ RUN       plan-implementer reads each phase's workflow and hires its stages in o
 ### Pattern 20
 
 ```text
-PLAN      /cc-plan -> plan.md approved
+PLAN      you + an agent -> plan.md approved
 CONVERT   same pane:  /cc-convert-pattern-20 --plan plan.md  (Pi: /do-convert-pattern-20) -> workflow.yaml
 LAUNCH    same pane:  /upagent-pattern-20 --plan plan.md --workflow workflow.yaml
             no --offering / --effort: the controller is the agent you already started

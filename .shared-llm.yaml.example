@@ -2,9 +2,8 @@
 #
 # HOW IT WORKS
 # ─────────────
-# The planning flows (`/do-plan` on Pi, `/cc-plan` in Claude Code) write two
-# files — plan.md and plan.html — into a directory you control. You then open
-# the HTML file in a browser to read and annotate it.
+# `/upagent-pipeline` writes its run log, plan.md and any plan.html into a
+# directory you control. You then open the HTML file in a browser to read it.
 #
 # Two things must be configured together:
 #
@@ -68,16 +67,14 @@
 # fails loudly rather than silently falling back to the default.
 #
 # For a single run, `$WORK_LOG_DIR` overrides this file, and `--dir <path>`
-# passed through the planning command overrides both.
+# passed to planish_resolve.py overrides both.
 #
 #
 # REMOTE SESSIONS (optional "work_log.host")
 # ──────────────────────────────────────────
 # When you reach this machine by name instead of localhost — Tailscale, LAN,
-# SSH from a laptop — set "work_log.host" to that machine name. Every URL the
-# planning flows hand out (the planish pages on port 4390, or $WORK_LOG_PORT, AND the static
-# grill/plan pages) then uses it instead of localhost, and the planish server
-# binds 0.0.0.0 so those remote connections are accepted. Default: localhost.
+# SSH from a laptop — set "work_log.host" to that machine name. The
+# resolver reports it as `host`. Default: localhost.
 # `$WORK_LOG_HOST` overrides it for a single session.
 #
 #   work_log:

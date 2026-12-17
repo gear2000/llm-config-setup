@@ -12,7 +12,7 @@ Work happens in a worktree on a branch, not on `main`. Same branch name in every
 
 `main` stays the integration point.
 
-Every `/do-plan*` plan ends with a docs-check. No relevant changes: no-op.
+Every plan ends with a docs-check. No relevant changes: no-op.
 
 ```bash
 # Example. Adapt {{SOURCE_GLOB}} and {{DOCS_UPDATE_SKILL}}:

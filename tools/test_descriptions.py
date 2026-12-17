@@ -13,6 +13,8 @@ TOOLS = Path(__file__).resolve().parent
 HARNESS = TOOLS / "harness.py"
 REPO = TOOLS.parent
 SPECIALISTS = ["clickhouse", "kafka", "lucidchart", "drawio", "create-html"]
+# Specialists whose skill is also installed in the home dirs; the rest are agents only.
+HOME_SKILL_SPECIALISTS = ["drawio", "create-html"]
 REPORT_CONTRACT = ".shared-llm/public/layers/agents/common/_report-contract.md"
 STRICT_OUTPUT_AGENT_RECIPES = (
     "adversarial-evaluator",
@@ -53,10 +55,7 @@ REWRITTEN_DESCRIPTION_SOURCES = {
     ".shared-llm/public/layers/skills/common/kafka/description.md",
     ".shared-llm/public/layers/skills/common/lucidchart/description.md",
     ".shared-llm/public/layers/skills/common/update-shared-llm/description.md",
-    ".shared-llm/public/layers/slash-commands/common/claude/cc-research/description.md",
     ".shared-llm/public/layers/slash-commands/common/claude/codex-delegate/description.md",
-    ".shared-llm/public/layers/slash-commands/common/common/do-research/description.md",
-    ".shared-llm/public/layers/slash-commands/common/common/grill-me/description.md",
     ".shared-llm/public/layers/slash-commands/common/claude/hil/description.md",
     ".shared-llm/public/layers/slash-commands/common/common/phase-leader/description.md",
     ".shared-llm/public/layers/slash-commands/common/common/plan-implementer/description.md",
@@ -454,12 +453,13 @@ def test_global_reconciliation_installs_new_skills_and_skips_codex_agents(
 
     module.do_global_flow(cfg, module.RunLog(verbose=False))
 
-    for name in SPECIALISTS:
+    for name in HOME_SKILL_SPECIALISTS:
         generated_skill = home / ".shared-llm/generated/skills" / name
         assert generated_skill.is_dir()
         assert (home / ".claude/skills" / name).is_symlink()
         assert (home / ".pi/agent/skills" / name).is_symlink()
         assert (home / ".agents/skills" / name).is_symlink()
+    for name in SPECIALISTS:
         assert (home / ".claude/agents" / f"{name}.md").is_symlink()
         assert (home / ".pi/agent/agents" / f"{name}.md").is_symlink()
     assert not (home / ".agents/agents").exists()
@@ -736,7 +736,7 @@ def test_strict_output_agent_recipes_exclude_generic_report_contract() -> None:
 
 def test_new_global_skills_are_registered_for_home_install() -> None:
     module = _load_harness()
-    for name in ["herdr", *SPECIALISTS]:
+    for name in ["herdr", *HOME_SKILL_SPECIALISTS]:
         assert name in module.GLOBAL_CONVENTION_SKILLS
         recipe = REPO / ".shared-llm/public" / module.GLOBAL_CONVENTION_SKILLS[name]
         assert recipe.is_file()

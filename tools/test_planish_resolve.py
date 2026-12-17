@@ -26,7 +26,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / ".shared-llm/public/llm/common/common/planish_resolve.py"
-PI_EXTENSION = ROOT / ".shared-llm/public/llm/pi/common/extensions/do-planish.ts"
 SPEC = importlib.util.spec_from_file_location("planish_resolve_tested", SCRIPT)
 assert SPEC and SPEC.loader
 resolver = importlib.util.module_from_spec(SPEC)
@@ -941,11 +940,3 @@ def test_cli_fails_loudly_on_a_malformed_config(
         resolver.main(["--topic", "Topic", "--cwd", str(tmp_path)])
     assert "work_log.dir" in str(exit_info.value)
     assert capsys.readouterr().out == ""
-
-
-def test_pi_submit_requires_the_canonical_absolute_path() -> None:
-    source = PI_EXTENSION.read_text()
-    assert 'name: "planish_resolve_dir"' not in source
-    assert "filePath must be the absolute path returned by planish_resolve.py" in source
-    assert "const base = path.dirname(filePath)" in source
-    assert "ctx?.cwd ?? process.cwd()" not in source

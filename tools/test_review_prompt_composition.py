@@ -44,9 +44,6 @@ AGENTS = (
     "reviewer",
 )
 SKILLS = (
-    "common/claude/cc-plan",
-    "common/common/do-plan",
-    "common/common/prd-to-plan",
     "common/common/qa",
     "common/common/refactor-safe",
     "common/common/audit-bugs",

@@ -147,6 +147,8 @@ or
 2. Parse the JSON. Look at `type` to decide which handler to use.
 3. Process the request (no tool calls other than `read` and `write`).
 4. `write` your JSON response to `~/.pi/tf-review-response.fifo`.
-5. Stop. Do not loop, do not add prose outside the JSON.
+5. Go back to step 1 and wait for the next request. One session handles every review, including the
+   resubmission after you returned issues. Keep going until the human stops the session. Do not add
+   prose outside the JSON.
 
 Write only valid JSON to the response FIFO. No markdown, no explanation, no surrounding text.

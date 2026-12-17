@@ -377,6 +377,52 @@ def test_copy_prunes_retired_hub_slash_command_layer(tmp_path: Path) -> None:
     ).exists()
 
 
+def test_copy_removes_retired_files_from_hub_and_destination(tmp_path: Path) -> None:
+    m = _load()
+    _patch_home(m, tmp_path / "home")
+    dest = tmp_path / "dest"
+    _scaffold_dest(dest)
+    public = dest / ".shared-llm/public"
+    for rel in m.RETIRED_COMMON_RELS:
+        _write(m.DEFAULT_SOURCE / rel, "retired\n")
+        _write(public / rel, "retired\n")
+    local_build = public / "llm/pi/common/extensions/local-build.txt"
+    _write(local_build, "keep\n")
+
+    m.do_copy(_cfg(m, dest, ["cc", "pi"]), _quiet(m))
+
+    for rel in m.RETIRED_COMMON_RELS:
+        assert not (TOOLS.parent / ".shared-llm/public" / rel).exists()
+        assert not (m.DEFAULT_SOURCE / rel).exists()
+        assert not (public / rel).exists()
+    assert local_build.exists(), "only named files are removed from the runtime tree"
+
+
+def test_compose_builds_this_repo_references_and_prompts(tmp_path: Path) -> None:
+    m = _load()
+    _patch_home(m, tmp_path / "home")
+    dest = tmp_path / "dest"
+    _scaffold_dest(dest)
+    this_repo = dest / ".shared-llm/this_repo"
+    _write(this_repo / "layers/note.md", "a note\n")
+    for group in ("references", "prompts"):
+        _write(
+            this_repo / f"compose/{group}/note.yaml",
+            yaml.safe_dump(
+                {
+                    "type": "prompt",
+                    "inputs": [".shared-llm/this_repo/layers/note.md"],
+                    "output": f"docs/{group}.md",
+                }
+            ),
+        )
+
+    m.do_compose(_cfg(m, dest, ["cc"]), _quiet(m))
+
+    assert "a note" in (dest / "docs/references.md").read_text()
+    assert "a note" in (dest / "docs/prompts.md").read_text()
+
+
 def test_copy_syncs_public_recipes_wholesale_and_leaves_this_repo(
     tmp_path: Path,
 ) -> None:
@@ -858,13 +904,13 @@ def test_global_routes_by_scope_and_excludes_do_star_from_cc(tmp_path: Path) -> 
     assert (pi / "qa/SKILL.md").exists()
 
     # do-* workflow commands reach Pi only: not cc, not codex.
-    assert (pi / "do-plan/SKILL.md").exists()
-    assert not (cc / "do-plan").exists(), "do-* must not land in Claude Code home"
-    assert not (codex / "do-plan").exists(), "do-* must not land in Codex home"
+    assert (pi / "do-convert/SKILL.md").exists()
+    assert not (cc / "do-convert").exists(), "do-* must not land in Claude Code home"
+    assert not (codex / "do-convert").exists(), "do-* must not land in Codex home"
 
     # Claude-scoped cc-* command reaches cc only.
-    assert (cc / "cc-plan/SKILL.md").exists()
-    assert not (pi / "cc-plan").exists()
+    assert (cc / "cc-convert/SKILL.md").exists()
+    assert not (pi / "cc-convert").exists()
 
 
 def test_global_respects_configured_harness_subset(tmp_path: Path) -> None:
@@ -1313,9 +1359,9 @@ def test_home_runtime_installs_claude_and_pi_runtime(tmp_path: Path) -> None:
     # Claude settings scaffolded from template.
     assert (home / ".claude/settings.json").exists()
     # Pi extensions symlinked into ~/.pi/agent/extensions.
-    planish_ext = home / ".pi/agent/extensions/do-planish.ts"
+    compact_ext = home / ".pi/agent/extensions/auto-compact.ts"
     provider_policy_ext = home / ".pi/agent/extensions/disable-amazon-bedrock.ts"
-    assert planish_ext.is_symlink()
+    assert compact_ext.is_symlink()
     assert provider_policy_ext.is_symlink()
     # Pi themes use the same durable generated-copy deployment as extensions.
     rose = home / ".pi/agent/themes/rose.json"
@@ -1458,12 +1504,12 @@ def test_home_runtime_exclude_drops_pi_extension(tmp_path: Path) -> None:
         "source": str(m.DEFAULT_SOURCE),
         "global": ["pi"],
         "destinations": [],
-        "exclude": ["llm/pi/common/extensions/do-planish.ts"],
+        "exclude": ["llm/pi/common/extensions/auto-compact.ts"],
     }
     m.do_home_runtime(cfg, _quiet(m))
-    # do-planish.ts excluded, but other extensions still linked (dir not empty)
+    # auto-compact.ts excluded, but other extensions still linked (dir not empty)
     ext = home / ".pi/agent/extensions"
-    assert not (ext / "do-planish.ts").exists(), "excluded extension must not be linked"
+    assert not (ext / "auto-compact.ts").exists(), "excluded extension must not be linked"
     assert ext.is_dir() and any(ext.iterdir()), "other extensions still install"
 
 

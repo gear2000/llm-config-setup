@@ -74,12 +74,11 @@ skills from `~/.pi/agent/skills/`, not `<repo>/.pi/skills/`.
 
 ## Planner-to-Herdr inventory
 
-- Claude Code primary workflow commands are `cc-plan`, `cc-implement`, `cc-convert`, and `hil`.
-- Pi primary workflow commands are `do-plan`, `do-implement`, and `do-convert`.
-- `/cc-full` and `/do-full` are disabled composers: they warn and stop.
+- The kit ships no planning command. The human and the agent settle the plan directly (ASCII trees, or a `lavish` page) and save it as `plan.md`.
+- `cc-convert` (Claude Code) and `do-convert` (Pi) turn an approved plan into a checked run; `hil` executes one.
 - `do-*` remains Pi-only and `cc-*` remains Claude-only. `/hil` is Claude-only (recipe under `claude/`).
-- After `/cc-plan`, default execution is `/hil` (Flow 1). `/do-plan` hands the approved plan
-  to a human-started Claude Code `/hil` pane; Pi does not install `/hil`. `just run-start` launches the checked
+- Default execution of an approved plan is `/hil` (Flow 1), in a human-started Claude Code pane;
+  Pi does not install `/hil`. `just run-start` launches the checked
   pair into internal `/tui-control` (Flow 3); that controller creates one internal `/phase-leader`
   leader per phase.
 - The redundant `meta-cc-plan-and-grill` wrapper and the one-release `meta-plan-convert` /
