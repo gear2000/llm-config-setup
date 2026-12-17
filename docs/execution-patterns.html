@@ -32,7 +32,7 @@
 <h2>0. Pattern 20 · Pattern 10 without the agent in the middle</h2>
 <p>Same plan, same workflow.yaml, same phases, same hiring through the UpAgent hub. The only difference: the HIL agent you are talking to is the one that runs the phases. There is no plan-implementer pane. It hires the coder, then the reviewer, then the checks, loops on findings up to the retry count, moves to the next phase, runs finalize. You watch it, steer it, and compact it when it gets full. It keeps the same run notes the Pattern 10 implementer already keeps, nothing new.</p>
 
-<pre>PLAN      <span class="you">you</span> + Claude Code (or Pi) in a Herdr pane:  <span class="cmd">/cc-plan</span> (Pi: <span class="cmd">/do-plan</span>) -> plan.md approved
+<pre>PLAN      <span class="you">you</span> + Claude Code (or Pi) in a Herdr pane:  settle the plan in the terminal (ASCII tree) or on a <span class="cmd">lavish</span> page -> plan.md approved
 
 CONVERT   same pane:  <span class="cmd">/cc-convert-pattern-20 --plan plan.md</span>   (Pi: <span class="cmd">/do-convert-pattern-20</span>)
             -> grades phases, you approve the split -> workflow.yaml
@@ -65,8 +65,7 @@ Pattern 20:
 
 <h3>Pattern 1 · HIL relay + plan-implementer <span class="c">(README "Flow 1")</span></h3>
 <pre>PLAN      <span class="you">you</span> + Claude Code pane (anywhere, remote app is fine)
-          <span class="cmd">/cc-plan</span>  -> research, grill, 2 adversary rounds -> plan.md approved
-          (Pi: <span class="cmd">/do-plan</span>)
+          settle the plan in the terminal (ASCII tree) or on a <span class="cmd">lavish</span> page -> plan.md approved
 
 CONVERT   none. Pattern 1 takes plan.md as is. No route.yaml.
 
@@ -99,7 +98,7 @@ RUN       this pane hires UpAgent workers itself, holds the human gate,
           Weakness: the workflow is spoken each time, never the same twice.</pre>
 
 <h3>Pattern 3 · phase leaders <span class="c">(README "Flow 3", used least)</span></h3>
-<pre>PLAN      <span class="you">you</span> + Claude Code pane:  <span class="cmd">/cc-plan</span> -> plan.md approved
+<pre>PLAN      <span class="you">you</span> + Claude Code pane:  settle the plan in the terminal (ASCII tree) or on a <span class="cmd">lavish</span> page -> plan.md approved
 
 CONVERT   same agent or any Claude Code pane:
           <span class="cmd">/cc-convert --herdr plan.md</span>  (Pi: <span class="cmd">/do-convert --herdr</span>)
@@ -116,7 +115,7 @@ RUN       controller loops the phases
           phase-result.json per phase, run-status.md for the run</pre>
 
 <h3>Pattern 10 · Pattern 1 + a workflow per phase <span class="c">(limited by plan size, see section 0)</span></h3>
-<pre>PLAN      <span class="you">you</span> + Claude Code pane:  <span class="cmd">/cc-plan</span> -> plan.md approved
+<pre>PLAN      <span class="you">you</span> + Claude Code pane:  settle the plan in the terminal (ASCII tree) or on a <span class="cmd">lavish</span> page -> plan.md approved
 
 CONVERT   <span class="you">you</span> in a Pi pane (same worktree):
           <span class="cmd">/cc-convert-pattern-10 --plan plan.md</span>  (Pi: <span class="cmd">/do-convert-pattern-10</span>)

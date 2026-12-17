@@ -1427,6 +1427,21 @@ COMMON_ROOTS = (
     "extensions/common",
 )
 
+# Files the kit once shipped under a root that is never swept (the runtime trees
+# collect local build artifacts, and the hub may hold additive layers). Copy
+# deletes exactly these from the hub and from every destination's public/, so a
+# file the kit retired is not copied back.
+RETIRED_COMMON_RELS = (
+    "layers/llm/common/common/ascii-communication.md",
+    "layers/llm/common/common/plain-english.md",
+    "layers/llm/common/common/unslop.md",
+    "llm/common/common/planish-html-grill-contract.md",
+    "llm/pi/common/extensions/do-planish.ts",
+    "llm/pi/common/extensions/do-planish.test.ts",
+    "llm/pi/common/extensions/resolver-parity.test.ts",
+    "llm/pi/common/extensions/tf-implement-fallback.test.ts",
+)
+
 # ---------------------------------------------------------------------------
 # Destination ownership split (public/ vs this_repo/)
 # ---------------------------------------------------------------------------
@@ -1925,6 +1940,18 @@ def _prune_hub_slash_command_layers(kit_shared: Path, hub: Path, log: RunLog) ->
     return removed
 
 
+def _remove_retired_common_files(root: Path, log: RunLog) -> int:
+    """Delete the files named in RETIRED_COMMON_RELS from one hub or public/ tree."""
+    removed = 0
+    for rel in RETIRED_COMMON_RELS:
+        path = root / rel
+        if path.is_file():
+            path.unlink()
+            removed += 1
+            log(f"    - removed retired kit file: {path}")
+    return removed
+
+
 def _prune_public_layers(src_shared: Path, dst_shared: Path, log: RunLog) -> int:
     """Sweep the destination's public/layers/ wholesale: delete any file there
     that the source (hub) no longer ships. Scoped to layers/ — pure source that
@@ -2067,10 +2094,12 @@ def do_copy(cfg: dict, log: RunLog) -> None:
     exclude = cfg.get("exclude", [])
     log.always(f"copy: kit {kit_shared} -> hub {hub}")
     c = _copy_common(kit_shared, hub, log, exclude_rels=ignored)
+    retired = _remove_retired_common_files(hub, log)
     pruned_hub_commands = _prune_hub_slash_command_layers(kit_shared, hub, log)
     log.always(
         f"  hub: {c['new']} new, {c['changed']} changed, {c['same']} unchanged, "
-        f"{pruned_hub_commands} retired slash-command layers pruned"
+        f"{pruned_hub_commands} retired slash-command layers pruned, "
+        f"{retired} retired files removed"
     )
     report_ignored_destinations(cfg, log)
     for d in active_destinations(cfg):
@@ -2081,10 +2110,11 @@ def do_copy(cfg: dict, log: RunLog) -> None:
         c = _copy_common(
             hub, dest_shared, log, dst_subdir=PUBLIC_DIR, exclude_rels=ignored
         )
+        retired = _remove_retired_common_files(dest_shared / PUBLIC_DIR, log)
         pruned_layers = _prune_public_layers(hub, dest_shared, log)
         log.always(
             f"  {name}: {c['new']} new, {c['changed']} changed, "
-            f"{c['same']} unchanged, {pruned_layers} pruned"
+            f"{c['same']} unchanged, {pruned_layers + retired} pruned"
         )
         r = _sync_public_recipes(kit_shared, dest_shared, log, exclude)
         log.always(
@@ -2116,6 +2146,8 @@ CONSUMER_RECIPE_GROUPS = (
     "compose/settings",
     "compose/hooks",
     "compose/statusline",
+    "compose/references",
+    "compose/prompts",
 )
 
 # public file group → this_repo directory that owns nested md recipes.

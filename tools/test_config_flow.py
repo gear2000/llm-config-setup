@@ -377,6 +377,52 @@ def test_copy_prunes_retired_hub_slash_command_layer(tmp_path: Path) -> None:
     ).exists()
 
 
+def test_copy_removes_retired_files_from_hub_and_destination(tmp_path: Path) -> None:
+    m = _load()
+    _patch_home(m, tmp_path / "home")
+    dest = tmp_path / "dest"
+    _scaffold_dest(dest)
+    public = dest / ".shared-llm/public"
+    for rel in m.RETIRED_COMMON_RELS:
+        _write(m.DEFAULT_SOURCE / rel, "retired\n")
+        _write(public / rel, "retired\n")
+    local_build = public / "llm/pi/common/extensions/local-build.txt"
+    _write(local_build, "keep\n")
+
+    m.do_copy(_cfg(m, dest, ["cc", "pi"]), _quiet(m))
+
+    for rel in m.RETIRED_COMMON_RELS:
+        assert not (TOOLS.parent / ".shared-llm/public" / rel).exists()
+        assert not (m.DEFAULT_SOURCE / rel).exists()
+        assert not (public / rel).exists()
+    assert local_build.exists(), "only named files are removed from the runtime tree"
+
+
+def test_compose_builds_this_repo_references_and_prompts(tmp_path: Path) -> None:
+    m = _load()
+    _patch_home(m, tmp_path / "home")
+    dest = tmp_path / "dest"
+    _scaffold_dest(dest)
+    this_repo = dest / ".shared-llm/this_repo"
+    _write(this_repo / "layers/note.md", "a note\n")
+    for group in ("references", "prompts"):
+        _write(
+            this_repo / f"compose/{group}/note.yaml",
+            yaml.safe_dump(
+                {
+                    "type": "prompt",
+                    "inputs": [".shared-llm/this_repo/layers/note.md"],
+                    "output": f"docs/{group}.md",
+                }
+            ),
+        )
+
+    m.do_compose(_cfg(m, dest, ["cc"]), _quiet(m))
+
+    assert "a note" in (dest / "docs/references.md").read_text()
+    assert "a note" in (dest / "docs/prompts.md").read_text()
+
+
 def test_copy_syncs_public_recipes_wholesale_and_leaves_this_repo(
     tmp_path: Path,
 ) -> None:

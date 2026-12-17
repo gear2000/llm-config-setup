@@ -142,6 +142,7 @@ test:
     node --experimental-strip-types .shared-llm/public/llm/pi/common/extensions/auto-compact.test.ts
     node --experimental-strip-types .shared-llm/public/llm/pi/common/extensions/disable-amazon-bedrock.test.ts
     node --experimental-strip-types .shared-llm/public/llm/pi/common/extensions/tf-approve.test.ts
+    node --experimental-strip-types .shared-llm/public/llm/pi/common/extensions/tf-implement.test.ts
 
 test-auto-compact:
     node --experimental-strip-types .shared-llm/public/llm/pi/common/extensions/auto-compact.test.ts

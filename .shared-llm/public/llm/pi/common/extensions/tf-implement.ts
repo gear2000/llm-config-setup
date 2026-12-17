@@ -10,7 +10,8 @@
  *
  * 2. Auto       /tf:auto [description]
  *    Plans first, then implements: Pi works out the plan with the user in the
- *    terminal, writes the .tf files, and enters the same reviewer loop.
+ *    terminal, saves the agreed plan to ~/.pi/tf-auto-plan.md, writes the .tf
+ *    files, and enters the same reviewer loop with that plan.
  *
  * Reviewer protocol (shared by both modes):
  *   Extension → tf-review-request.fifo  — JSON: { type: "code_review", files: Record<filename, content>, plan: string }
@@ -33,6 +34,7 @@ import { spawnSync } from "node:child_process";
 const PI_DIR = path.join(os.homedir(), ".pi");
 const REQUEST_FIFO = path.join(PI_DIR, "tf-review-request.fifo");
 const RESPONSE_FIFO = path.join(PI_DIR, "tf-review-response.fifo");
+const AUTO_PLAN_FILE = path.join(PI_DIR, "tf-auto-plan.md");
 
 // ─── FIFO helpers ─────────────────────────────────────────────────────────────
 
@@ -100,9 +102,17 @@ type ReviewResponse = ReviewApproved | ReviewIssues;
 
 export default function (pi: ExtensionAPI) {
   // State persists across turns (closure-level, not event-level).
-  let planContent = "";           // set in standalone mode
+  let planContent = "";           // the plan the reviewer compares the code with
+  let autoSubject = "";           // what the user typed after /tf:auto
   let pendingIssues: string[] = [];
   let directMode = false;          // /tf:auto planning directly in the terminal; clears on completion
+
+  function finishRun(): void {
+    planContent = "";
+    autoSubject = "";
+    pendingIssues = [];
+    directMode = false;
+  }
 
   function setupFifos(ctx: any): boolean {
     fs.mkdirSync(PI_DIR, { recursive: true });
@@ -151,8 +161,9 @@ export default function (pi: ExtensionAPI) {
       planContent = "";
       pendingIssues = [];
       directMode = true;
-      const hint = args.trim();
-      const subject = hint ? `"${hint}"` : "the Terraform infrastructure you describe";
+      autoSubject = args.trim();
+      fs.rmSync(AUTO_PLAN_FILE, { force: true });
+      const subject = autoSubject ? `"${autoSubject}"` : "the Terraform infrastructure you describe";
       ctx.ui.notify(
         `tf:auto: Pi will work out the plan for ${subject} with you here, then implement the .tf files and route them to the reviewer.`,
         "info"
@@ -203,8 +214,9 @@ export default function (pi: ExtensionAPI) {
           `\n\n${issuesBlock}You are a Terraform infrastructure engineer.\n\n` +
           (pendingIssues.length > 0
             ? "Fix the issues above in your .tf files. When all issues are resolved, run:\n  echo TF_REVIEW_READY\n\nDo NOT reopen the planning phase."
-            : "STEP 1 — PLAN: Work out the plan with the user directly in this conversation. Ask your clarifying questions, state the resources you intend to create (type, name, key parameters), the file/module structure, and ordering. Get explicit agreement before writing any code.\n\n" +
-              "STEP 2 — IMPLEMENT: Once the user agrees, write all .tf files to implement the plan exactly.\n\n" +
+            : (autoSubject ? `The user asked for: ${autoSubject}\n\n` : "") +
+              "STEP 1 — PLAN: Work out the plan with the user directly in this conversation. Ask your clarifying questions, state the resources you intend to create (type, name, key parameters), the file/module structure, and ordering. Get explicit agreement before writing any code.\n\n" +
+              `STEP 2 — IMPLEMENT: Once the user agrees, save the agreed plan to ${AUTO_PLAN_FILE}. The reviewer compares your code with that file. Then write all .tf files to implement the plan exactly.\n\n` +
               "STEP 3 — SIGNAL: When all .tf files are written and ready for review, run:\n  echo TF_REVIEW_READY\n\nDo NOT run terraform init, plan, apply, or destroy — only write .tf files."),
       };
     }
@@ -235,6 +247,16 @@ export default function (pi: ExtensionAPI) {
     }
 
     if (!planContent && !directMode) return; // no active session
+
+    if (directMode) {
+      planContent = fs.existsSync(AUTO_PLAN_FILE) ? fs.readFileSync(AUTO_PLAN_FILE, "utf-8") : "";
+      if (!planContent.trim()) {
+        return {
+          block: true,
+          reason: `tf:auto: save the plan the user agreed to in ${AUTO_PLAN_FILE}, then run echo TF_REVIEW_READY again.`,
+        };
+      }
+    }
 
     // Collect all .tf files in cwd.
     const cwd: string = ctx?.cwd ?? process.cwd();
@@ -269,8 +291,7 @@ export default function (pi: ExtensionAPI) {
 
     // Branch on reviewer verdict.
     if (response.status === "approved") {
-      pendingIssues = [];
-      directMode = false;
+      finishRun();
       return {
         block: true,
         reason: "Code approved by reviewer. tf:implement complete.",
@@ -309,8 +330,7 @@ export default function (pi: ExtensionAPI) {
       }
 
       if (humanApproved) {
-        pendingIssues = [];
-        directMode = false;
+        finishRun();
         return { block: true, reason: "Approved by human override." };
       }
 
