@@ -1,6 +1,6 @@
 # Run one worker in a Rex block
 
-Use this skill to hand ONE bounded task to ONE sub-agent in a Rex block and get a checked result back. You run inside Rex; `rexw` is on PATH (deployed by this kit to `~/.local/bin/rexw`). Every `rexw` call prints one JSON object; a non-zero exit prints `{"error": ...}`: stop and report it, do not work around it.
+Use this skill to hand ONE bounded task to ONE sub-agent in a Rex block and get a checked result back. You run inside Rex; `rexw` is on PATH (deployed by this kit to `~/.local/bin/rexw`). Read the JSON reply. On a non-zero exit, stop and report `error` or the usage message on stderr.
 
 ## Prerequisites
 
@@ -12,7 +12,7 @@ Use this skill to hand ONE bounded task to ONE sub-agent in a Rex block and get 
 
 - An editing worker gets its own git worktree: `git worktree add ../<repo>-<label> -b <branch>`. Pass that path as `--cwd`. Never share a worktree between two live workers.
 - Write the task to a prompt file. Do not add result-file instructions; `rexw submit` appends them.
-- Pick a label: letters, digits, `_ . -`, at most 64 characters.
+- Start the label with an ASCII letter or digit. Use only ASCII letters, digits, `_ . -`, at most 64 characters. Run one command at a time per label.
 
 ## The loop
 
@@ -20,24 +20,26 @@ Use this skill to hand ONE bounded task to ONE sub-agent in a Rex block and get 
    ```bash
    rexw submit --label <label> --agent <claude|codex|pi|cursor> --cwd <worktree> --prompt-file <file> -- <agent CLI args>
    ```
-   Model and effort are the agent's own CLI flags, after `--` (for example `-- --model <id>`). `submit` waits until the agent is ready, then sends the task. Note `state_dir` and `result_path` from the reply.
-2. **Wait.** `rexw wait <label>` (default 540 s). Keep each call under 9 minutes; a Claude Code Bash call is capped at 10. Read `state`:
-   - `working` with `timed_out: true` → call `wait` again.
-   - `idle` or `done` → go to step 3. `idle` does NOT mean finished.
-   - `blocked` → read `blocked_msg` (already decoded) and answer it ONCE: `printf '%s\n' '<answer>' | rex send -s <session> -b <block_id> --submit`. Then `wait` again.
-   - `blocked` with the SAME `blocked_msg` you just answered → the old event is still the latest one, not a new question. Look at the screen with `rex capture -s <session> -b <block_id> --trim` or run `rexw check <label>`; send a new answer only for a new question.
+   Model and effort are the agent's own CLI flags, after `--` (for example `-- --model <id>`). `submit` waits until the agent is ready, then sends the task. Note `session`, `block_id`, `state_dir` and `result_path` from the reply.
+2. **Wait.** `rexw wait <label>` (default and maximum timeout 480 s). Read `state`:
+   - `working` with `timed_out: true` → step 3. A hung worker can stay `working` forever.
+   - `idle`, `done` or `quiet` → step 3. None proves completion.
+   - `error` → read the screen and note the failure, then step 3.
+   - `blocked` → read `blocked_msg` and `blocked_at`. If the message is missing, repeated or unclear, inspect `rex capture -s <session> -b <block_id> --trim`. A new question can repeat the same words. Confirm a new request before answering once: `printf '%s\n' '<answer>' | rex send -s <session> -b <block_id> --submit`. Then `wait` again. If unsure, ask the human.
    - `exited` → go to step 5.
 3. **Check.** `rexw check <label>`. Read `verdict`:
    - `active` → back to step 2. Rex has no heartbeat, and process facts show the worker is still busy.
    - `quiet` → step 4.
    - `blocked` → answer as in step 2.
    - `exited` → step 5.
-4. **Close out. Always**, even if the result file already exists. `rexw closeout <label>` asks "done, waiting on input, or not finished?" and waits. Read `closeout`:
+4. **Close out.** Always ask a live, quiet worker, even if the result file exists. `rexw closeout <label>` asks "done, waiting on input, or not finished?" and waits. Check `state` and the nested `wait` before `closeout`:
+   - `state: blocked` or `wait.state: blocked` → answer as in step 2, even if a result exists. Do not finish.
+   - `exited` → step 5. `refused` means blocked or exited.
+   - `wait.timed_out: true` → step 3 before any further ask or cleanup.
    - `answered` → step 5 (`status` says which of the three).
    - `no_valid_result` → read `result_errors`, then run `closeout` again.
-   - `refused` → the worker is blocked; answer `blocked_msg` once with `rex send` as in step 2, then `wait` again.
    - `unresponsive` → stop asking (cap 3). Go to step 5 and report it.
-5. **Finish.** `rexw finish <label>` validates the result file, compares it with the git diff since submit, and closes the block. Add `--keep` to validate without closing.
+5. **Finish.** `rexw finish <label>` validates the result file, compares it with the git diff since submit, and closes the block. `--keep` validates but leaves the block and recorder running and the worker unfinished. Run `finish` without it when ready to close.
 
 ## Read the result
 
@@ -47,11 +49,11 @@ Read it together with the diff, not instead of it. In the `finish` reply:
 - `result_valid: false` → `result_errors` says why; `screen_capture` holds the last screen when the block was still open.
 - `diff.changed_but_unclaimed` → files the worker changed but did not report. Read them.
 - `diff.claimed_but_unchanged` → claims with no change behind them. Treat them as not done.
-- Then run `git -C <worktree> diff <diff.start_head>` and judge the work yourself.
+- Review every path in `diff.changed`. Run `git -C <worktree> diff <diff.start_head>` for tracked changes. Read untracked files directly, even when claimed. If there was no starting commit, inspect the worktree directly.
 
 ## After a compaction
 
-Nothing needs remembering. `rexw ls` lists every worker and whether it is finished. `<state_dir>/worker.json` (default `~/.local/state/rexw/<label>/worker.json`) holds the session, block id, cwd and result path. Continue the loop from step 2 for any worker with `finished: false`.
+`rexw ls` lists workers across sessions. Before resuming, match the session ID from `rex session inspect --json`, the intended worktree and the block ID. Check `<state_dir>/worker.json` for the result path. Resume only that unfinished worker at step 2. If the match is unclear, ask the human.
 
 ## Limits
 
