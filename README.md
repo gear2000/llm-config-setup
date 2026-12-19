@@ -2,6 +2,34 @@
 
 A portable starter kit for assembling `CLAUDE.md`, `AGENTS.md`, skill files, and agent personas from composable markdown layers. One centralized engine reads a small config file, copies the reusable layers into each repo you register, composes the instruction files, and wires up the per-harness skill links — for every repo at once, from one command.
 
+## Status: moving worker orchestration from Herdr to Rex (2026-12-19)
+
+The tag `herdr-upagent-final-20261219` marks the last state of the UpAgent hub on Herdr 0.9.5. It is a good stopping point; check it out to get the Herdr setup back.
+
+**What we were about to do.** In daily use the hub's job had shrunk to one thing: start one worker, let it run for an hour or two, and get its result. That job does not need the hub process, the request ledger, the Sentinel, Rescuer, Checker or Account Manager, the nudge ladder, or automatic salvage. The plan was to replace all of it with four small scripts the main agent runs itself:
+
+```
+main agent
+├─ 1. submit    start the worker, send the task plus the result-file instructions, note the pane
+├─ 2. wait      until the worker looks idle
+├─ 3. check     is the process really quiet? if not, back to 2
+├─ 4. close-out always ask: "done, waiting on input, or not finished? write the result file"
+└─ 5. validate  check the result file, read it against the git diff, close the pane
+```
+
+The worker always writes a result file: status, what was done, what was changed, issues hit, what was not done, and how it was checked. The worker holds the full history, so it does the summarizing; the main agent reads the summary and the diff.
+
+**Why Rex instead.** Herdr reads the screen to guess whether Claude Code, Codex or Cursor is working, idle or blocked. [Rex](https://superlogical.com/rex) receives that status from the agents themselves: Claude Code (2.1.295+), Codex (rust-v0.163.0+) and Pi (1.1.0+) report it through the program status protocol (OSC 7501), and Rex streams it as events. The five-step flow and the result file carry over unchanged; only the commands underneath change.
+
+Known limits carried into the Rex work:
+
+- Rex has no command to read a status on demand; status arrives only through `rex events`.
+- Rex has no heartbeat, so a hung worker stays `working`. The check step is still needed.
+- `idle` still does not mean the job is finished. The close-out question is still needed.
+- No evidence yet that Cursor CLI reports status; it needs the screen-reading fallback.
+
+The Herdr hub code under `.shared-llm/public/extensions/common/upagent/` stays in place, unchanged, until the Rex flow is proven.
+
 ## License
 
 SPDX-License-Identifier: GPL-3.0-or-later
