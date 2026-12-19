@@ -391,6 +391,17 @@ def h(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Harness]:
             [
                 {"type": "thread.started", "thread_id": "abc"},
                 {"type": "turn.started"},
+                {
+                    "type": "item.completed",
+                    "item": {
+                        "id": "item_1",
+                        "type": "command_execution",
+                        "command": "/bin/bash -lc 'head -1 sample.txt'",
+                        "aggregated_output": "hello\n",
+                        "exit_code": 0,
+                        "status": "completed",
+                    },
+                },
                 {"type": "turn.completed", "usage": {"input_tokens": 123}},
             ],
         ),
@@ -502,6 +513,13 @@ Path({str(h.result)!r}).write_text(json.dumps(result))
         for call in calls:
             assert call[call.index("--permission-mode") + 1] == "dontAsk"
             assert call[call.index("Bash(sleep *)") + 1 :][:2] == rules
+    elif agent == "codex":
+        assert "command_execution completed" in Path(submitted["log"]).read_text()
+        for call in calls:
+            assert call[1:5] == ["exec", "--json", "--sandbox", "workspace-write"]
+            assert call[5:7] == ["-c", 'approvals_reviewer="auto_review"']
+            assert call[7] == "-c" and call[8].startswith("approval_policy={granular={")
+            assert "sandbox_approval=true" in call[8] and "--approve-for-me" not in call
     index = calls[1].index(resume[0])
     assert calls[1][index : index + 2] == resume
     assert not any(

@@ -796,16 +796,16 @@ def turn_command(worker: Worker) -> list[str]:
         if sid:
             command += ["--resume", sid]
     elif worker.agent == "codex":
-        # --approve-for-me selects workspace-write with a reviewer for approval requests.
-        command = [
-            "codex",
-            "exec",
-            "--json",
-            "--approve-for-me",
-            *args,
-            *(["resume", sid] if sid else []),
-            "-",
+        # --approve-for-me leaves retries to the model. Granular lets Codex
+        # request review itself when the sandbox cannot start a command.
+        command = ["codex", "exec", "--json", "--sandbox", "workspace-write"]
+        command += ["-c", 'approvals_reviewer="auto_review"']
+        command += [
+            "-c",
+            "approval_policy={granular={sandbox_approval=true,rules=true,"
+            "skill_approval=true,request_permissions=true,mcp_elicitations=true}}",
         ]
+        command += [*args, *(["resume", sid] if sid else []), "-"]
     else:
         if not worker.session_file:
             home = Path(os.getenv("PI_CODING_AGENT_DIR", Path.home() / ".pi/agent"))
@@ -1027,7 +1027,6 @@ def start_turn(
         prompt += (
             "\nUse apply_patch for the result file. If missing, create it with Add File."
             " Otherwise use Update File in place, not Delete File."
-            " If the sandbox denies a required command, request built-in approval for that command."
         )
     (directory / "stdin").write_text(
         prompt + result_instructions(worker.result_path, worker.closeout_token),
