@@ -33,6 +33,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -275,20 +276,23 @@ def recorder_alive(worker: Worker) -> bool:
     return b"_record" in process_args(worker.recorder_pid)
 
 
-def require_stream(worker: Worker) -> None:
+def stream_alive(worker: Worker) -> bool:
     ready = events_path(worker.label).with_suffix(".ready")
     try:
         child = ready.read_text()
     except FileNotFoundError:
-        child = ""
-    if (
-        not child
-        or not recorder_alive(worker)
-        or b"events" not in process_args(int(child))
-    ):
-        raise RexwError(
-            "state unknown: recorder or Rex event stream disconnected; do not send input"
-        )
+        return False  # events client exited
+    return recorder_alive(worker) and b"events" in process_args(int(child))
+
+
+def subscribe(worker: Worker) -> None:
+    events_path(worker.label).with_suffix(".ready").unlink(missing_ok=True)
+    recorder = start_recorder(worker.session, worker.label)
+    worker.recorder_pid = recorder.pid
+    save_worker(worker)
+    await_subscription(recorder, worker.label)
+    if not stream_alive(worker):
+        raise RexwError("Rex event stream disconnected before send")
 
 
 def stop_recorder(worker: Worker) -> bool:
@@ -303,22 +307,19 @@ def stop_recorder(worker: Worker) -> bool:
     return True
 
 
-# --- reading the event log -------------------------------------------------------
+# --- current status and turn history ---------------------------------------------
 
 
 @dataclass
 class BlockState:
     state: str | None = None
-    status_id: str = ""
-    saw_working: bool = False
+    pid: int | None = None
     kind: str | None = None
     msg: str | None = None
     status_at: float | None = None  # stamp of the last status event
     exited: bool = False
     exit_code: int | None = None
     closed: bool = False
-    last_blocked_at: float | None = None
-    offset: int = 0
 
     def interruption(self) -> dict[str, Any]:
         if self.exited or self.closed:
@@ -333,13 +334,10 @@ class BlockState:
         return {}
 
 
-def session_events(
-    label: str, offset: int = 0
-) -> Iterator[tuple[int, float | None, dict[str, Any]]]:
-    """Yield the end offset and timestamp of each complete line, plus any session payload."""
-    path = events_path(label)
-    if not path.is_file():
-        return
+def reports(worker: Worker) -> Iterator[tuple[float, str]]:
+    """Root transitions since send, for turn boundaries and intervening questions."""
+    path = events_path(worker.label)
+    offset = worker.last_send_offset
     with path.open("rb") as handle:
         handle.seek(offset)
         for number, line in enumerate(handle, 1):
@@ -351,52 +349,48 @@ def session_events(
                 raise RexwError(
                     f"{path} line {number} after byte {offset} is corrupt: {error}"
                 ) from None
-            event = stamped.get("event")
-            session = isinstance(event, dict) and event.get("type") == "session_event"
-            payload = event.get("payload") if session else None
-            yield handle.tell(), stamped.get("at"), payload or {}
+            inner = stamped["event"].get("payload", {}).get("event", {})
+            payload = inner.get("payload", {})
+            if (
+                payload.get("block_id") == worker.block_id
+                and payload.get("name") == "program_status_changed"
+            ):
+                body = payload["payload"]
+                if not body.get("id"):
+                    yield stamped["at"], body["record"]["state"]
 
 
-def read_state(label: str, block_id: str, offset: int = 0) -> BlockState:
-    state = BlockState(offset=offset)
-    for state.offset, at, payload in session_events(label, offset):
-        apply_event(state, block_id, at, payload.get("event") or {})
-    return state
-
-
-def apply_event(state: BlockState, block_id: str, at: float | None, inner: Any) -> None:
-    payload = inner.get("payload") or {}
-    if payload.get("block_id") != block_id:
-        return
-    if inner.get("type") == "block_closed":
-        state.closed = True
-        return
-    if inner.get("type") != "block_event":
-        return
-    name = payload.get("name")
-    body = payload.get("payload") or {}
-    if name == "child_exited":
-        state.exited = True
-        state.exit_code = body.get("exit_code")
-    elif name == "program_status_changed":
-        record = body.get("record") or {}
-        status_id = body.get("id") or ""
-        # Codex reports its trust dialog before the first root status.
-        if status_id and (record.get("app"), status_id) != ("codex", "startup/trust"):
-            return
-        state.status_id = status_id
-        state.state = record.get("state")
-        state.saw_working |= state.state == "working"
-        state.kind = record.get("kind") if state.state == "blocked" else None
-        state.msg = record.get("msg")  # Rex already decoded the OSC message.
-        state.status_at = at
-        if state.state == "blocked":
-            state.last_blocked_at = at
-    elif name == "program_status_removed":
-        ids = body.get("ids") or []
-        if not ids or state.status_id in ids or None in ids:
-            state.state, state.kind, state.msg = None, None, None
-            state.status_at = at
+def read_state(worker: Worker) -> BlockState:
+    if worker.finished or not worker.block_id:
+        return BlockState(closed=True)
+    target = ("-s", worker.session, "-b", worker.block_id)
+    try:
+        process = json.loads(rex("block", "call", "process", *target))
+        if last := process.get("last_exit"):
+            return BlockState(exited=True, exit_code=last["exit_code"])
+        records = json.loads(rex("block", "call", "program_status", *target))["records"]
+    except TargetMissing:
+        return BlockState(closed=True)  # saved full IDs, not ambiguous labels
+    # Sample the whole terminal tree, not just the current foreground job.
+    pid = (process.get("child") or process.get("foreground") or {}).get("pid")
+    if not isinstance(pid, int):
+        raise RexwError(f"`rex block call process` reply has no pid: {process}")
+    by_id = {r.get("id", ""): r for r in records}
+    root = by_id.get("")
+    if not root and not worker.prompt_sent and worker.agent == "codex":
+        # A startup dialog, never an agent status or a post-send question.
+        trust = by_id.get("startup/trust", {})
+        if trust.get("app") == "codex" and trust.get("state") == "blocked":
+            root = trust
+    if not root:
+        return BlockState(pid=pid)
+    return BlockState(
+        pid=pid,
+        state=root["state"],
+        kind=root.get("kind"),
+        msg=root.get("msg"),
+        status_at=datetime.fromisoformat(root["updated_at"]).timestamp(),
+    )
 
 
 def live_state(worker: Worker) -> BlockState:
@@ -404,26 +398,10 @@ def live_state(worker: Worker) -> BlockState:
         return BlockState(closed=True)
     if not worker.prompt_sent:
         raise RexwError("submit incomplete: task delivery unconfirmed")
-    state = read_state(worker.label, worker.block_id, worker.last_send_offset)
-    require_stream(worker)
-    return state
+    return read_state(worker)
 
 
 # --- process facts ---------------------------------------------------------------
-
-
-def block_pid(worker: Worker) -> int:
-    reply = rex("block", "call", "process", "-s", worker.session, "-b", worker.block_id)
-    try:
-        info = json.loads(reply)
-    except json.JSONDecodeError:
-        raise RexwError(
-            f"`rex block call process` did not print JSON: {reply[:300]}"
-        ) from None
-    pid = (info.get("child") or {}).get("pid")
-    if not isinstance(pid, int):
-        raise RexwError(f"`rex block call process` reply has no pid: {reply[:300]}")
-    return pid
 
 
 def proc_table() -> dict[int, tuple[int, float, int]]:
@@ -485,7 +463,8 @@ def check_worker(worker: Worker, quiet_window: float = 0) -> dict[str, Any]:
     """Process facts plus a verdict: active | quiet | blocked | exited. Updates the baseline."""
     state = live_state(worker)
     if not state.interruption():
-        cpu = tree_facts(block_pid(worker))
+        assert state.pid is not None
+        cpu = tree_facts(state.pid)
         mtime = newest_mtime(Path(worker.cwd))
         state = live_state(worker)  # the scan can outlast the process or stream
     now = time.time()
@@ -496,7 +475,7 @@ def check_worker(worker: Worker, quiet_window: float = 0) -> dict[str, Any]:
         "seconds_since_status": None
         if state.status_at is None
         else round(now - state.status_at, 1),
-        "recorder_alive": recorder_alive(worker),
+        "recorder_alive": stream_alive(worker),
         "blocked_at": state.status_at if state.state == "blocked" else None,
     }
     if state.exited or state.closed:
@@ -521,7 +500,8 @@ def check_worker(worker: Worker, quiet_window: float = 0) -> dict[str, Any]:
     if not cpu:
         facts.update(state="exited", verdict="exited")
     elif (
-        cpu.keys() != previous.keys()
+        state.state == "working"
+        or cpu.keys() != previous.keys()
         or cpu_delta >= ACTIVE_CPU_SECONDS
         or files_changed
     ):
@@ -543,22 +523,20 @@ def check_worker(worker: Worker, quiet_window: float = 0) -> dict[str, Any]:
 def wait_settled(
     worker: Worker, timeout: float, poll: float, quiet_window: float
 ) -> dict[str, Any]:
-    """Wait for the first non-working state recorded since the last send, or exit.
-
-    Status agents: only events after `last_send_offset` count, so the `idle` that
-    signalled readiness never ends a wait early. Status-less agents (Cursor): wait
-    until `check` says quiet, sampling once per `quiet_window` seconds so an agent
-    waiting on its model is not mistaken for a quiet one after a short poll.
-    """
+    """Wait for current status, excluding pre-send idle when history is available."""
     deadline = time.monotonic() + timeout
     while True:
         since = live_state(worker)
         if interrupted := since.interruption():
             return {**interrupted, "timed_out": False}
-        # Codex goes from done to idle on paste, before Enter starts the turn.
-        idle = since.state == "idle" and (worker.agent != "codex" or since.saw_working)
-        if idle or since.state in ("done", "error"):
-            return {"state": since.state, "timed_out": False}
+        if since.state in ("idle", "done", "error"):
+            # Codex goes from done to idle on paste, before Enter starts the turn.
+            paste = worker.agent == "codex" and since.state == "idle"
+            expected = "working" if paste else since.state
+            if not stream_alive(worker) or any(
+                s == expected for _, s in reports(worker)
+            ):
+                return {"state": since.state, "timed_out": False}
         step = poll
         if worker.agent in STATUSLESS_AGENTS and since.state is None:
             until_sample = quiet_window - (time.time() - (worker.last_check_at or 0.0))
@@ -580,8 +558,15 @@ def wait_settled(
         time.sleep(min(step, remaining))
 
 
+def send_offset(worker: Worker) -> int:
+    if not stream_alive(worker):
+        stop_recorder(worker)
+        worker.closeout_token = None  # missed questions cannot be recovered
+        subscribe(worker)
+    return events_path(worker.label).stat().st_size
+
+
 def send_text(worker: Worker, text: str) -> None:
-    require_stream(worker)
     target = ("-s", worker.session, "-b", worker.block_id)
     # Send multiline instructions as one bracketed paste, then press Enter.
     rex("send", *target, stdin=f"\x1b[200~{text}\x1b[201~")
@@ -624,8 +609,11 @@ def validate_result(
     path = Path(worker.result_path)
     if not path.is_file():
         return None, ["missing"]
-    if state.state == "blocked" or (
-        state.last_blocked_at and state.last_blocked_at > path.stat().st_mtime
+    if not stream_alive(worker) and not worker.finished:
+        return None, ["recorder disconnected; need a fresh answer"]
+    written = path.stat().st_mtime
+    if state.state == "blocked" or any(
+        at > written and status == "blocked" for at, status in reports(worker)
     ):
         return None, ["blocked after result; need a fresh answer"]
     try:
@@ -813,11 +801,7 @@ def cmd_submit(args: argparse.Namespace) -> dict[str, Any]:
         preexisting=sorted(changed_files(cwd, start_head)) if start_head else [],
         agent_args=agent_args,
     )
-    recorder = start_recorder(session, args.label)
-    worker.recorder_pid = recorder.pid
-    save_worker(worker)
-    await_subscription(recorder, args.label)
-    require_stream(worker)
+    subscribe(worker)
     run_args += ["--", AGENT_COMMANDS[args.agent], *agent_args]
     worker.block_id = created_block(rex(*run_args))
     save_worker(worker)
@@ -846,19 +830,18 @@ def deliver(worker: Worker, prompt: str, args: argparse.Namespace) -> dict[str, 
     if worker.pending_prompt is not None:
         worker.pending_prompt = None
         save_worker(worker)
-    worker.last_send_offset = state.offset
+    worker.last_send_offset = send_offset(worker)
     send_text(worker, prompt.rstrip("\n") + result_instructions(worker.result_path))
     worker.prompt_sent = True
-    save_worker(worker)
-    worker.last_cpu = tree_facts(block_pid(worker))
+    assert state.pid is not None
+    worker.last_cpu = tree_facts(state.pid)
     worker.last_check_at = time.time()
     save_worker(worker)
     return {**out, "ready": state.state or ready, "prompt_sent": True}
 
 
 def startup_state(worker: Worker) -> BlockState:
-    require_stream(worker)
-    state = read_state(worker.label, worker.block_id)
+    state = read_state(worker)
     if state.exited or state.closed:
         raise RexwError(f"{state.interruption()}; prompt NOT sent")
     if state.state == "error":
@@ -905,8 +888,10 @@ def cmd_closeout(args: argparse.Namespace) -> dict[str, Any]:
     state = live_state(worker)
     if interrupted := state.interruption():
         return {**out, "closeout": "refused", **interrupted}
-    if worker.closeout_token and state.last_blocked_at:
-        # Permission to write may have been granted after the last question.
+    if state.state == "working":
+        return {**out, "closeout": "refused", "state": "working"}
+    if worker.closeout_token:
+        # A late reply still belongs to the last question.
         result, _ = validate_result(worker, state)
         if result is not None:
             return {**out, "closeout": "answered", "status": result["status"]}
@@ -916,16 +901,13 @@ def cmd_closeout(args: argparse.Namespace) -> dict[str, Any]:
             previous,
             closeout_count=previous.closeout_count + 1,
             closeout_token=secrets.token_hex(16),
-            last_send_offset=state.offset,
+            last_send_offset=send_offset(previous),
             last_check_at=None,
             last_cpu={},
             active_until=0,
         )
         save_worker(worker)  # reserve an attempt before sending
         try:
-            if interrupted := live_state(worker).interruption():
-                save_worker(previous)
-                return {**out, "closeout": "refused", **interrupted}
             send_text(
                 worker, f"{CLOSEOUT_QUESTION}\ncloseout_token: {worker.closeout_token}"
             )
@@ -980,10 +962,8 @@ def cmd_finish(args: argparse.Namespace) -> dict[str, Any]:
 
     with report_errors(out):
         out["state"] = "unknown"
-        state = read_state(worker.label, worker.block_id, worker.last_send_offset)
+        state = read_state(worker)
         out["closed"] |= state.closed
-        if worker.block_id and not worker.finished:
-            require_stream(worker)
         del out["state"]
         out.update(state.interruption())
         result, errors = validate_result(worker, state)
@@ -995,8 +975,14 @@ def cmd_finish(args: argparse.Namespace) -> dict[str, Any]:
             screen = worker_dir(worker.label) / "screen.txt"
             screen.write_text(rex("capture", *target, "--trim"))
             out["screen_capture"] = str(screen)
-    if args.keep or worker.finished or out.get("state") == "blocked":
+    if (
+        args.keep
+        or worker.finished
+        or (out.get("state") == "blocked" and not args.force)
+    ):
         return out
+    if args.force:
+        out["forced"] = True
     if not out["closed"]:
         if out.get("state") not in ("exited", "unknown"):
             with report_errors(out):
@@ -1005,6 +991,8 @@ def cmd_finish(args: argparse.Namespace) -> dict[str, Any]:
             rex("block", "close", "-s", worker.session, worker.block_id)
             out["closed"] = True
     with report_errors(out):
+        if not stream_alive(worker):
+            worker.closeout_token = None
         out["recorder_stopped"] = stop_recorder(worker)
         worker.finished = out["closed"]
         save_worker(worker)
@@ -1085,8 +1073,12 @@ def build_parser() -> argparse.ArgumentParser:
         "finish", help="validate the result, compare the diff, close"
     )
     finish.add_argument("label")
-    finish.add_argument(
+    mode = finish.add_mutually_exclusive_group()
+    mode.add_argument(
         "--keep", action="store_true", help="validate only; leave the block open"
+    )
+    mode.add_argument(
+        "--force", action="store_true", help="interrupt and close even when blocked"
     )
     finish.set_defaults(func=cmd_finish)
 

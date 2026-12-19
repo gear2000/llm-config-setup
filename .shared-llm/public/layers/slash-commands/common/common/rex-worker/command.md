@@ -8,7 +8,7 @@ Hand one bounded task to one sub-agent. Run `~/.shared-llm/generated/extensions/
 - Status requires Claude Code 2.1.295+, Codex rust-v0.163.0+ or Pi 1.1.0+. Older versions can time out with "prompt NOT sent". The unified `cursor-agent` can report as `grok`. Without status, `wait` uses process activity instead. Inspect the screen before acting on `quiet`.
 - Give each editing worker a clean worktree: `git worktree add ../<repo>-<label> -b <branch>`. Write a UTF-8 prompt file. `rexw` appends the result instructions.
 - Pick a fresh label across all sessions (`~/.shared-llm/generated/extensions/common/rexw/rexw.py ls`). Start with an ASCII letter or digit. Use only ASCII letters, digits, `_ . -`, at most 64 characters. Run one command at a time per label.
-- Set a deadline for the task. At the deadline or after three consecutive active checks without progress on the task, stop the loop. Inspect the screen and ask the human whether to continue or close. A watcher can keep changing files forever.
+- Set a deadline for the task. At the deadline or after three consecutive active checks without progress on the task, stop the loop. Inspect the screen and ask the human whether to continue or close. A watcher can keep changing files forever. If the human chooses to close with a dialog open, use `finish <label> --force` in step 5. Do not answer the dialog.
 
 ## The loop
 
@@ -19,25 +19,26 @@ Hand one bounded task to one sub-agent. Run `~/.shared-llm/generated/extensions/
    Pass model and effort after `--`. Save `session`, `block_id`, `state_dir` and `result_path` from the reply. The default is `.rexw/<label>/result.json` under the worker's `--cwd`. Keep `.rexw/` out of commits. Never finish a label just because submit failed. Follow the ownership check below.
 
    On `state: blocked` with `prompt_sent: false`, read `blocked_msg` and inspect `rex capture -s <session> -b <block_id> --trim`. Codex can report `startup/trust` with no message. For login, ask the human. For a trust dialog, verify the folder and your authority before answering with `rex send` as in step 2 or `rex send-key -s <session> -b <block_id> <key>`. Then run `~/.shared-llm/generated/extensions/common/rexw/rexw.py submit --continue <label>`. It waits for `idle` and sends the saved task in the same block. If still blocked, check the screen before answering again. Start step 2 only when `prompt_sent: true`.
-2. **Wait.** `~/.shared-llm/generated/extensions/common/rexw/rexw.py wait <label>` and the wait inside `closeout` default to 100 seconds. Pass a longer `--timeout` only when you also raise the shell tool's timeout. Allow at least 20 seconds extra. Claude Code Bash defaults to 120 seconds and allows up to 600 seconds. Read `state`:
+2. **Wait.** `~/.shared-llm/generated/extensions/common/rexw/rexw.py wait <label>` and the wait inside `closeout` default to 100 seconds. `rexw` accepts `--timeout` up to 480 seconds. Raise the shell tool's timeout for longer waits. Allow at least 20 seconds extra. Claude Code Bash defaults to 120 seconds and allows up to 600 seconds. Read `state`:
    - `working` with `timed_out: true` → call `wait` again. The worker is still running. Check the deadline and use step 3 periodically to catch a hung worker.
    - `idle`, `done` or `quiet` → step 3. None proves completion. Track any background jobs separately. Detached jobs can outlive `finish`.
    - `error` → read the screen and note the failure, then step 3.
    - `blocked` → read `blocked_msg` and `blocked_at`. Inspect `rex capture -s <session> -b <block_id> --trim` before granting permission. Codex can omit the message. Pi can report just a title with `kind: question`. For a menu, use `rex send-key` on the confirmed choice. For a free-text answer, run `rex send -s <session> -b <block_id> '<answer>' && rex send-key -s <session> -b <block_id> enter`. Wait again. Manual input has no receipt and does not reset `wait`. Confirm the worker moved on before answering again. If unsure, ask the human. If the worker needed permission to write its result, a fresh answer with the current token still counts.
    - `exited` → step 5. An external block close can leave `exit_code: null`.
 3. **Check.** `~/.shared-llm/generated/extensions/common/rexw/rexw.py check <label>`. Read `verdict`:
-   - `active` → check progress and the deadline, then step 2.
-   - `quiet` → step 4 unless you already have an answer. If a question interrupted closeout, check `finish <label> --keep` as in step 5 before asking again. With a valid answer, go to step 5.
+   - `active` → check progress and the deadline, then step 2. Never send `closeout` while `working`, even if CPU and files are idle. A test may be waiting for I/O.
+   - `quiet` → step 4 unless you already have an answer. After a timeout or a question, run `finish <label> --keep` before asking again. A late valid answer goes to step 5. If blocked, return to step 2.
    - `blocked` → answer as in step 2.
    - `exited` → step 5.
 4. **Close out.** Always ask a live, quiet worker once, even if a file exists. `~/.shared-llm/generated/extensions/common/rexw/rexw.py closeout <label>` asks whether it is done, waiting on input or not finished. Each new question invalidates the previous token. Read `state` and `wait.state` first:
    - `state: blocked` or `wait.state: blocked` → answer as in step 2, even if a result exists. Do not finish.
-   - `exited` → step 5. `refused` means blocked or exited.
+   - `refused` with `state: working` → step 2. No question was sent.
+   - `exited` → step 5.
    - `answered` with `wait.timed_out: true` → keep the answer and go to step 3. Once quiet, do not ask again. Go to step 5.
    - Other `answered` → step 5. Read `status` for the outcome.
-   - `no_valid_result` → read `result_errors`. If the wait timed out, return to step 3. Otherwise repeat step 4.
+   - `no_valid_result` → read `result_errors`. Return to step 3. Retry only when quiet and `finish <label> --keep` still has no valid answer.
    - `unresponsive` → stop asking (cap 3). If still working, check activity before closing. When quiet or exited, go to step 5 and report it.
-5. **Finish.** For a live worker, run `~/.shared-llm/generated/extensions/common/rexw/rexw.py finish <label> --keep` first. It leaves the block and recorder open. If clear, run `~/.shared-llm/generated/extensions/common/rexw/rexw.py finish <label>` to validate, compare the diff and close. Check `state` on both calls. `blocked` leaves the worker open even without `--keep`. Answer as in step 2. On `unknown`, report `error`, send no input and do not claim success. Plain `finish` still attempts cleanup. Check `closed`.
+5. **Finish.** For a live worker, run `~/.shared-llm/generated/extensions/common/rexw/rexw.py finish <label> --keep` first. It leaves the block and recorder open. If clear, run `~/.shared-llm/generated/extensions/common/rexw/rexw.py finish <label>` to validate, compare the diff and close. Check `state` on both calls. `blocked` leaves the worker open even without `--keep`. Answer as in step 2 unless the human chose to close. Only then use `~/.shared-llm/generated/extensions/common/rexw/rexw.py finish <label> --force` to interrupt and close despite the dialog. Report `forced`, `closed` and any `error`. Do not claim completion. On `unknown`, report `error`, send no input and do not claim success. Plain `finish` still attempts cleanup. Check `closed`.
 
 ## Read the result
 
@@ -49,7 +50,7 @@ The JSON file has seven fields: `status` (`done`, `waiting_on_input` or `not_fin
 
 ## Errors and compaction
 
-On a nonzero exit, stop and report `error` or stderr, including usage or missing JSON. If the recorder or stream failed, the state is unknown. `rex block call -s <session> -b <block_id> program_status` shows current records but cannot recover missed questions. Send no more input.
+On a nonzero exit, stop and report `error` or stderr, including usage or missing JSON. If `check` reports `recorder_alive: false`, `rexw` still reads current status from Rex. It cannot verify an answer across missing events. Follow the loop. The next question starts a new recorder and uses a fresh token. The three-attempt limit still applies.
 
 Before recovery or cleanup, match the session ID from `rex session inspect [target] --json`, worktree and block ID against `~/.shared-llm/generated/extensions/common/rexw/rexw.py ls` and your assignment. Never close another session's worker. If ownership is unclear, including after a failed submit, ask the human. A label conflict means choose a new label.
 
