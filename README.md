@@ -19,11 +19,12 @@ main agent
 
 The worker always writes a result file: status, what was done, what was changed, issues hit, what was not done, and how it was checked. The worker holds the full history, so it does the summarizing; the main agent reads the summary and the diff.
 
-**Why Rex instead.** Herdr reads the screen to guess whether Claude Code, Codex or Cursor is working, idle or blocked. [Rex](https://superlogical.com/rex) receives that status from the agents themselves: Claude Code (2.1.295+), Codex (rust-v0.163.0+) and Pi (1.1.0+) report it through the program status protocol (OSC 7501), and Rex streams it as events. The five-step flow and the result file carry over unchanged; only the commands underneath change.
+**Why Rex instead.** Herdr reads the screen to guess whether Claude Code, Codex or Cursor is working, idle or blocked. [Rex](https://superlogical.com/rex) receives that status from the agents themselves: Claude Code (2.1.295+), Codex (rust-v0.163.0+) and Pi (1.1.0+) report it through the program status protocol (OSC 7501), and Rex streams it as events. The five steps stay the same. Each close-out question now supplies a fresh `closeout_token` that the worker must copy into its result.
 
 Known limits carried into the Rex work:
 
-- Rex has no command to read a status on demand; status arrives only through `rex events`.
+- `rexw` needs a local Rex server because it reads process activity from `/proc`.
+- Rex has no command to read a status on demand. If the `rex events` stream ends, the worker's state is unknown.
 - Rex has no heartbeat, so a hung worker stays `working`. The check step is still needed.
 - `idle` still does not mean the job is finished. The close-out question is still needed.
 - Cursor CLI does not report status. `rexw` checks process activity and file changes instead.
