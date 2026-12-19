@@ -2610,7 +2610,6 @@ def manifest_path() -> Path:
 GENERATED_MARKER = "/.shared-llm/generated/"
 
 REXW_REL = "extensions/common/rexw/rexw.py"
-LEGACY_REXW_LINK = ".local/bin/rexw"
 
 LOCK_PATH_REL = ".shared-llm/.global.lock"
 
@@ -3063,18 +3062,8 @@ class HomeManifest:
         path = manifest_path()
         if not path.is_file():
             return {}, True
-
-        # A duplicate key can disguise a different owner of the old PATH link.
-        duplicate = False
-
-        def track_duplicates(pairs: list[tuple[str, Any]]) -> dict:
-            nonlocal duplicate
-            obj = dict(pairs)
-            duplicate |= len(obj) != len(pairs)
-            return obj
-
         try:
-            data = json.loads(path.read_text(), object_pairs_hook=track_duplicates)
+            data = json.loads(path.read_text())
         except (json.JSONDecodeError, OSError, UnicodeDecodeError):
             return {}, False
         if not isinstance(data, dict) or data.get("version") != self.MANIFEST_VERSION:
@@ -3083,13 +3072,6 @@ class HomeManifest:
         if not isinstance(paths, dict):
             return {}, False
         for key, meta in paths.items():
-            # Only the old writer's exact record may reach the one-time migration.
-            if key == str(HOME / LEGACY_REXW_LINK):
-                if duplicate or type(data["version"]) is not int or meta != {
-                    "kind": "link", "source": str(generated_root() / REXW_REL)
-                }:
-                    return {}, False
-                continue
             if not self._valid_entry(key, meta):
                 return {}, False
         return paths, True
@@ -3202,17 +3184,6 @@ class HomeManifest:
             self.quarantine(log)
             self.reconstruct(log)
         else:
-            # Forget the old record even if the user replaced the command.
-            # Never follow a redirected bin directory or normalize the target.
-            old = HOME / LEGACY_REXW_LINK
-            if (
-                self.previous.pop(str(old), None)
-                and not old.parent.parent.is_symlink()
-                and not old.parent.is_symlink()
-                and old.is_symlink()
-                and os.readlink(old) == str(generated_root() / REXW_REL)
-            ):
-                old.unlink()
             self._prune_stale_home(log)
         self._write(log)
 

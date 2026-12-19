@@ -31,7 +31,7 @@ Known limits carried into the Rex work:
 
 The Herdr hub code under `.shared-llm/public/extensions/common/upagent/` stays in place, unchanged, until the Rex flow is proven.
 
-**Built so far.** The five steps are one tool, `rexw`. Run `~/.shared-llm/generated/extensions/common/rexw/rexw.py <subcommand>` directly. `just update` installs that executable when `global:` lists at least one harness and `extensions/common/rexw` is not excluded. The `rex-worker` skill teaches a main agent the loop, and [`docs/REX-WORKER.md`](docs/REX-WORKER.md) covers setup and limits. Offline tests pass; the live drill against a real Rex session is still pending.
+**Built so far.** The five steps are one tool, `rexw`. Run `~/.shared-llm/generated/extensions/common/rexw/rexw.py <subcommand>` directly. `just update` installs that executable when `global:` lists at least one harness and `extensions/common/rexw` is not excluded. The `rex-worker` skill covers startup dialogs, repeated 100-second waits and result checks. Workers write `.rexw/<label>/result.json` in their worktree by default. See [`docs/REX-WORKER.md`](docs/REX-WORKER.md) for setup and limits. Offline tests pass; the live drill against a real Rex session is still pending.
 
 ## License
 
