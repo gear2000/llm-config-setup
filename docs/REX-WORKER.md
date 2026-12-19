@@ -39,24 +39,24 @@ printf 'Does the fix cover an empty input? Add that test if needed.\n' > /tmp/ne
 "$worker" finish fix-parser
 ```
 
-`submit --mode headless` makes the default explicit. `--limit` sets the process limit in seconds, initially 1800. `continue` inherits it unless you supply a new one. GNU `timeout` sends TERM at the deadline and KILL ten seconds later if necessary. `check` reports the timeout PID, CPU seconds, descendant count, exit code and log path. It does not use idle detection.
+`submit --mode headless` makes the default explicit. `--limit` sets the process limit in seconds, initially 1800. `continue` inherits it unless you supply a new one. GNU `timeout` sends TERM at the deadline and KILL ten seconds later if necessary. `check` reports the timeout PID, CPU seconds, descendant count, exit code and log path. Its `verdict` is `active` while the turn runs, `quiet` between turns and `exited` when the block or shell is gone. Low CPU use does not end a turn.
 
 Read `state` from `wait` or `check`:
 
 - `working`: the turn is still pending. `wait` returns after at most 100 seconds even for a larger `--timeout`. If `timed_out: true` accompanies `working`, repeat `wait`. The turn deadline has not fired.
 - `done`: the process exited zero, the agent reported success and the result has the current token. Check `status` for the task outcome. `done` can still mean the agent needs input. Skip `closeout`.
-- `needs_result`: read `result_errors`. For a missing or stale result, run `closeout <label>`. It resumes the same session and requests the file with the latest token. It waits like `wait`. If the answer is already valid it sends nothing. Stop at three asks.
+- `needs_result`: read `result_errors`. For a missing or stale result, run `closeout <label>`. It resumes the same session and requests the file with the latest token. It waits like `wait`. If the answer is already valid it sends nothing. The third unanswered ask returns `closeout: unresponsive`. Stop asking. Both `ls` and `check` show `closeout_count`.
 - `failed` or `timed_out`: inspect `exit_code`, `reason`, `tail` and the log. Codes 124 and 137 mean the turn timed out. A file alone cannot establish success. The shell stays open for a new instruction. `exited` means the block or shell ended before the turn reported its exit.
 
 `session` names the Rex session. `session_id` is the agent conversation. `continue` checks saved history first, then uses `claude --resume ID`, `codex exec resume ID` or `pi --session FILE` in the same block and directory. Pi also needs a matching ID in the file. An ID alone is not proof of saved history. If delivery is uncertain or history is missing, inspect the block and log. Never paste a prompt into the headless shell or automatically resend it. `submit --continue` is only for interactive startup.
 
-`finish --keep` checks the file and compares all changes since submit. Plain `finish` closes the block after the turn. Verify `closed`. Use `ls` to match the label, block, session and worktree before recovering a worker.
+`finish --keep` checks the file and compares all changes since submit. Plain `finish` closes the block after the turn. If the human chooses to stop early, use `finish <label> --force`. It signals the `timeout` process group and waits for the group to disappear and the runner to record the exit before closing the block. Check `forced`, `closed` and any `error` before reusing the worktree. Track detached jobs separately. Use `ls` to match the label, block, session and worktree before recovering a worker.
 
 ### Headless permissions
 
 Use trusted worktrees only. CLI print mode can skip folder trust dialogs. After `--`, pass `--model NAME`, Claude `--effort LEVEL`, Codex `-m NAME` or `-c model_reasoning_effort=LEVEL`, or Pi `--provider NAME` and `--thinking LEVEL`. Other CLI options require interactive mode.
 
-- Claude runs `-p --output-format stream-json --verbose --permission-mode dontAsk --permission-prompts none`. `--allowedTools` adds `Edit(./**)`, `Write(./**)`, `Bash(python3 -m pytest *)`, `Bash(pytest *)`, `Bash(just test)`, `Bash(npm test *)` and `Bash(sleep *)`. Run tests as separate commands. Other calls that would prompt are denied. These rules are not an OS sandbox.
+- Claude runs `-p --output-format stream-json --verbose --permission-mode dontAsk --permission-prompts none`. `--allowedTools` adds `Edit(./**)`, `Write(./**)`, `Bash(python3 -m pytest *)`, `Bash(pytest *)`, `Bash(just test)`, `Bash(npm test *)` and `Bash(sleep *)`. List the required commands in the prompt and run them separately. To allow extra commands, repeat `--allow-tool` before `--` on `submit`, for example `--allow-tool 'Bash(npm install)' --allow-tool 'Bash(npm run *)'` or `--allow-tool 'Bash(make *)'`. These rules apply to all turns of this headless Claude worker. Prefer an exact command like `Bash(npm run build)` over a wildcard. Other calls that would prompt are denied. These rules are not an OS sandbox.
 - Codex runs `exec --json --approve-for-me`. This selects workspace-write and routes approval requests to an automatic reviewer. On a sandbox denial the agent can request approval for the specific command. The reviewer can authorize execution outside the sandbox. Use interactive mode if a person must decide.
 - Pi runs `-p --mode json --no-extensions --no-mcp --no-approve` with its default read, bash, edit and write tools. `--no-approve` ignores project-local configuration. It does not sandbox shell commands.
 

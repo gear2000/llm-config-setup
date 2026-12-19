@@ -18,6 +18,8 @@ Headless has no permission dialog. Claude uses `--permission-mode dontAsk --perm
 
 ## Headless loop (default)
 
+List the commands the task needs in the prompt. For Claude, add one `--allow-tool '<rule>'` before `--` on `submit` for each extra permission. For example, use `--allow-tool 'Bash(npm install)' --allow-tool 'Bash(npm run *)'` for a trusted Node build or `--allow-tool 'Bash(make *)'` for Make. Prefer exact commands when known. The rules apply to later turns too.
+
 ```bash
 ~/.shared-llm/generated/extensions/common/rexw/rexw.py submit --label <label> --agent <claude|codex|pi> --cwd <worktree> --prompt-file <file> --limit 1800 -- --model <model>
 ~/.shared-llm/generated/extensions/common/rexw/rexw.py wait <label>
@@ -25,10 +27,12 @@ Headless has no permission dialog. Claude uses `--permission-mode dontAsk --perm
 
 Save `session` (Rex), `block_id`, `state_dir` and `result_path`. `--limit` sets the turn deadline in seconds. Read `state`:
 
-- `working` means only the wait expired. Repeat `wait` (100 seconds maximum). Use `check <label>` for PID, CPU, descendants and log path. Never paste into the shell or resend an uncertain prompt.
+- `working` means only the wait expired. Repeat `wait` (100 seconds maximum). Use `check <label>` for PID, CPU, descendants and log path. Its `verdict` is `active` during a turn, `quiet` between turns and `exited` when the shell or block is gone. Never paste into the shell or resend an uncertain prompt.
 - `done` means exit zero, a successful final event and a valid result for this turn. Check `status` for the task outcome. Skip `closeout`.
-- `needs_result` means the process succeeded without a valid answer. For a missing or stale file, run `~/.shared-llm/generated/extensions/common/rexw/rexw.py closeout <label>` to request it in the same session. Check `state` again. Stop after three asks.
+- `needs_result` means the process succeeded without a valid answer. For a missing or stale file, run `~/.shared-llm/generated/extensions/common/rexw/rexw.py closeout <label>` to request it in the same session. Read `state` again. On `closeout: unresponsive`, stop asking. Both `ls` and `check` show `closeout_count` after compaction. Never exceed three asks.
 - `failed` or `timed_out` means the turn stopped. Report `exit_code`, `reason` and `tail`. Do not claim success from a file alone. On `exited`, the block is gone or the shell exited.
+
+If the human chooses to close a headless worker early, run `~/.shared-llm/generated/extensions/common/rexw/rexw.py finish <label> --force`. Verify `forced` and `closed` before reusing the worktree. Report any `error`. Do not claim completion.
 
 For a new instruction before closing, run `~/.shared-llm/generated/extensions/common/rexw/rexw.py continue <label> --prompt-file <file> [--limit <seconds>]`, then wait again. It checks saved history and resumes `session_id` in the same block and cwd. If history is missing, stop. Do not substitute a new session.
 

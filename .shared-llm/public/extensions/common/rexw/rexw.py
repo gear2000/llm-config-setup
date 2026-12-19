@@ -97,6 +97,7 @@ class Worker:
     preexisting: list[str] = field(default_factory=list)
     finished: bool = False
     agent_args: list[str] = field(default_factory=list)
+    allow_tool: list[str] = field(default_factory=list)
     mode: str = "interactive"  # workers created before headless support
     limit: int = 1800
     turn: int = 0
@@ -345,19 +346,12 @@ class BlockState:
 
 def reports(worker: Worker) -> Iterator[tuple[float, str]]:
     """Root transitions since send, for turn boundaries and intervening questions."""
-    path = events_path(worker.label)
-    offset = worker.last_send_offset
-    with path.open("rb") as handle:
-        handle.seek(offset)
-        for number, line in enumerate(handle, 1):
+    with events_path(worker.label).open("rb") as handle:
+        handle.seek(worker.last_send_offset)
+        for line in handle:
             if not line.endswith(b"\n"):
                 break  # still being written
-            try:
-                stamped = json.loads(line)
-            except json.JSONDecodeError as error:
-                raise RexwError(
-                    f"{path} line {number} after byte {offset} is corrupt: {error}"
-                ) from None
+            stamped = json.loads(line)
             inner = stamped["event"].get("payload", {}).get("event", {})
             payload = inner.get("payload", {})
             if (
@@ -531,42 +525,47 @@ def check_worker(worker: Worker, quiet_window: float = 0) -> dict[str, Any]:
 # --- waiting ---------------------------------------------------------------------
 
 
-def wait_settled(
-    worker: Worker, timeout: float, poll: float, quiet_window: float
-) -> dict[str, Any]:
-    """Wait for current status, excluding pre-send idle when history is available."""
-    deadline = time.monotonic() + timeout
+def wait_settled(worker: Worker, args: argparse.Namespace) -> dict[str, Any]:
+    headless = worker.mode == "headless"
+    limit = DEFAULT_WAIT_SECONDS if headless else MAX_WAIT_SECONDS
+    deadline = time.monotonic() + min(args.timeout, limit)
     while True:
-        since = live_state(worker)
-        if interrupted := since.interruption():
-            return {**interrupted, "timed_out": False}
-        if since.state in ("idle", "done", "error"):
-            # Codex goes from done to idle on paste, before Enter starts the turn.
-            paste = worker.agent == "codex" and since.state == "idle"
-            expected = "working" if paste else since.state
-            if not stream_alive(worker) or any(
-                s == expected for _, s in reports(worker)
-            ):
-                return {"state": since.state, "timed_out": False}
-        step = poll
-        if worker.agent in STATUSLESS_AGENTS and since.state is None:
-            until_sample = quiet_window - (time.time() - (worker.last_check_at or 0.0))
-            if until_sample <= 0:
-                facts = check_worker(worker, quiet_window)
-                if facts["verdict"] == "blocked":
-                    return {**facts, "timed_out": False}
-                if facts["verdict"] != "active":
-                    return {
-                        "state": facts["verdict"],
-                        "timed_out": False,
-                        "by": "process_facts",
-                    }
-                until_sample = quiet_window
-            step = min(step, until_sample)
+        if headless:
+            facts, step = turn_facts(load_worker(worker.label)), args.poll
+        else:
+            facts, step = interactive_poll(worker, args.poll, args.quiet_window)
+        if facts["state"] != "working":
+            return {"timed_out": False, **facts}
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            return {"state": "working", "timed_out": True, "next": "wait"}
+            return {**facts, "timed_out": True, "next": "wait"}
         time.sleep(min(step, remaining))
+
+
+def interactive_poll(
+    worker: Worker, step: float, quiet_window: float
+) -> tuple[dict[str, Any], float]:
+    """Exclude pre-send idle when history is available."""
+    since = live_state(worker)
+    if interrupted := since.interruption():
+        return interrupted, step
+    if since.state in ("idle", "done", "error"):
+        # Codex goes from done to idle on paste, before Enter starts the turn.
+        paste = worker.agent == "codex" and since.state == "idle"
+        expected = "working" if paste else since.state
+        if not stream_alive(worker) or any(s == expected for _, s in reports(worker)):
+            return {"state": since.state}, step
+    if worker.agent in STATUSLESS_AGENTS and since.state is None:
+        until_sample = quiet_window - (time.time() - (worker.last_check_at or 0.0))
+        if until_sample <= 0:
+            facts = check_worker(worker, quiet_window)
+            if facts["verdict"] == "blocked":
+                return facts, step
+            if facts["verdict"] != "active":
+                return {"state": facts["verdict"], "by": "process_facts"}, step
+            until_sample = quiet_window
+        step = min(step, until_sample)
+    return {"state": "working"}, step
 
 
 def send_offset(worker: Worker) -> int:
@@ -789,27 +788,13 @@ def turn_command(worker: Worker) -> list[str]:
     args = worker.agent_args
     sid = worker.session_id
     if worker.agent == "claude":
-        command = [
-            "claude",
-            "-p",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--permission-mode",
-            "dontAsk",
-            "--permission-prompts",
-            "none",
-            "--allowedTools",
-            "Edit(./**)",
-            "Write(./**)",
-            "Bash(python3 -m pytest *)",
-            "Bash(pytest *)",
-            "Bash(just test)",
-            "Bash(npm test *)",
-            "Bash(sleep *)",
-            *args,
-            *(["--resume", sid] if sid else []),
-        ]
+        command = ["claude", "-p", "--output-format", "stream-json", "--verbose"]
+        command += ["--permission-mode", "dontAsk", "--permission-prompts", "none"]
+        command += ["--allowedTools", "Edit(./**)", "Write(./**)"]
+        command += ["Bash(python3 -m pytest *)", "Bash(pytest *)", "Bash(just test)"]
+        command += ["Bash(npm test *)", "Bash(sleep *)", *worker.allow_tool, *args]
+        if sid:
+            command += ["--resume", sid]
     elif worker.agent == "codex":
         # --approve-for-me selects workspace-write with a reviewer for approval requests.
         command = [
@@ -1077,7 +1062,11 @@ def cmd_continue(args: argparse.Namespace) -> dict[str, Any]:
     )
 
 
-def turn_facts(worker: Worker) -> dict[str, Any]:
+def turn_facts(
+    worker: Worker,
+    state: BlockState | None = None,
+    validation: tuple[dict[str, Any] | None, list[str]] | None = None,
+) -> dict[str, Any]:
     code = worker.exit_code
     facts = dict(
         label=worker.label,
@@ -1089,7 +1078,8 @@ def turn_facts(worker: Worker) -> dict[str, Any]:
         timed_out=False,
     )
     if code is None:
-        return {**facts, **(read_state(worker).interruption() or {"state": "working"})}
+        interruption = (state or read_state(worker)).interruption()
+        return {**facts, **(interruption or {"state": "working"})}
     if code or worker.turn_error:
         expired = code in (124, 137)
         with turn_log(worker).open() as log:
@@ -1103,23 +1093,30 @@ def turn_facts(worker: Worker) -> dict[str, Any]:
             else worker.turn_error or f"exit {code}",
             "tail": tail,
         }
-    result, errors = validate_result(worker, BlockState())
+    result, errors = validation or validate_result(worker, BlockState())
     if not result:
         return {**facts, "state": "needs_result", "result_errors": errors}
     return {**facts, "state": "done", "status": result["status"]}
 
 
-def wait_turn(worker: Worker, args: argparse.Namespace) -> dict[str, Any]:
-    deadline = time.monotonic() + min(args.timeout, DEFAULT_WAIT_SECONDS)
-    while True:
-        facts = turn_facts(worker)
-        if facts["state"] != "working":
-            return facts
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return {**facts, "timed_out": True, "next": "wait"}
-        time.sleep(min(args.poll, remaining))
-        worker = load_worker(worker.label)
+def stop_turn(worker: Worker) -> Worker:
+    # Rex's foreground group is _turn. GNU timeout leads a separate group and
+    # escalates TERM to KILL after 10s. Let _turn reap it and save the exit.
+    pid = worker.turn_pid
+    if not pid:
+        raise RexwError("turn PID not yet known; check before retrying finish --force")
+    deadline = time.monotonic() + 15
+    sig = signal.SIGTERM
+    while time.monotonic() < deadline:
+        try:
+            os.killpg(pid, sig)
+        except ProcessLookupError:
+            worker = load_worker(worker.label)
+            if worker.exit_code is not None:
+                return worker
+        sig = 0  # probe only
+        time.sleep(0.1)
+    raise RexwError(f"cannot confirm turn {pid} stopped; block left open")
 
 
 # --- subcommands -----------------------------------------------------------------
@@ -1186,25 +1183,16 @@ def cmd_submit(args: argparse.Namespace) -> dict[str, Any]:
         start_head=start_head,
         preexisting=sorted(changed_files(cwd, start_head)) if start_head else [],
         agent_args=agent_args,
+        allow_tool=args.allow_tool,
+        mode=args.mode or ("interactive" if args.agent == "cursor" else "headless"),
     )
-    worker.mode = args.mode or ("interactive" if args.agent == "cursor" else "headless")
     if worker.mode == "headless":
         if args.agent == "cursor":
             raise RexwError("cursor requires --mode interactive")
         check_options(worker)
-        worker.block_id = created_block(
-            rex(
-                *run_args,
-                "--env",
-                "HISTFILE=/dev/null",
-                "--",
-                "bash",
-                "--noprofile",
-                "--norc",
-                "--noediting",
-                "-i",
-            )
-        )
+        run_args += ["--env", "HISTFILE=/dev/null", "--", "bash"]
+        run_args += ["--noprofile", "--norc", "--noediting", "-i"]
+        worker.block_id = created_block(rex(*run_args))
         return start_turn(worker, prompt, args.limit)
     subscribe(worker)
     run_args += ["--", AGENT_COMMANDS[args.agent], *agent_args]
@@ -1273,30 +1261,26 @@ def wait_ready(worker: Worker, timeout: float, settle: float, poll: float) -> st
 
 def cmd_wait(args: argparse.Namespace) -> dict[str, Any]:
     worker = load_worker(args.label)
-    if worker.mode == "headless":
-        return wait_turn(worker, args)
-    return {
-        "label": worker.label,
-        **wait_settled(worker, args.timeout, args.poll, args.quiet_window),
-    }
+    return {"label": worker.label, **wait_settled(worker, args)}
 
 
 def cmd_check(args: argparse.Namespace) -> dict[str, Any]:
     worker = load_worker(args.label)
     if worker.mode == "headless":
-        facts = turn_facts(worker)
-        cpu = (
-            tree_facts(worker.turn_pid)
-            if worker.turn_pid and worker.exit_code is None
-            else {}
+        state = read_state(worker)
+        facts = turn_facts(worker, state)
+        running = facts["state"] == "working"
+        cpu = tree_facts(worker.turn_pid) if running and worker.turn_pid else {}
+        verdict = "active" if running else "quiet"
+        facts.update(
+            alive=bool(cpu),
+            cpu_seconds=round(sum(cpu.values()), 3),
+            descendants=max(0, len(cpu) - 1),
+            verdict="exited" if state.interruption() else verdict,
         )
-        return {
-            **facts,
-            "alive": bool(cpu),
-            "cpu_seconds": round(sum(cpu.values()), 3),
-            "descendants": max(0, len(cpu) - 1),
-        }
-    return {"label": worker.label, **check_worker(worker)}
+    else:
+        facts = check_worker(worker)
+    return dict(label=worker.label, closeout_count=worker.closeout_count) | facts
 
 
 def cmd_closeout(args: argparse.Namespace) -> dict[str, Any]:
@@ -1314,16 +1298,13 @@ def cmd_closeout(args: argparse.Namespace) -> dict[str, Any]:
             for e in facts["result_errors"]
         ):
             return {**out, **facts, "closeout": "refused"}
-        if worker.closeout_count >= CLOSEOUT_CAP:
-            return {**out, **facts, "closeout": "unresponsive"}
-        start_turn(worker, CLOSEOUT_QUESTION, None, closeout=True)
-        settled = wait_turn(worker, args)
-        return {
-            **settled,
-            "closeout_count": worker.closeout_count,
-            "wait": settled,
-            "closeout": "answered" if settled["state"] == "done" else "no_valid_result",
-        }
+        if worker.closeout_count < CLOSEOUT_CAP:
+            start_turn(worker, CLOSEOUT_QUESTION, None, closeout=True)
+            facts = wait_settled(worker, args)
+            out.update(closeout_count=worker.closeout_count, wait=facts)
+            if facts["state"] == "done":
+                return {**out, **facts, "closeout": "answered"}
+        return {**out, **facts, "closeout": unanswered(worker)}
     state = live_state(worker)
     if interrupted := state.interruption():
         return {**out, "closeout": "refused", **interrupted}
@@ -1353,7 +1334,7 @@ def cmd_closeout(args: argparse.Namespace) -> dict[str, Any]:
         except (RexwError, OSError):
             save_worker(previous)
             raise
-        settled = wait_settled(worker, args.timeout, args.poll, args.quiet_window)
+        settled = wait_settled(worker, args)
         out.update(closeout_count=worker.closeout_count, wait=settled)
         if settled["state"] in ("blocked", "exited"):
             return {**out, "closeout": "refused", **settled}
@@ -1363,9 +1344,13 @@ def cmd_closeout(args: argparse.Namespace) -> dict[str, Any]:
     result, errors = validate_result(worker, state)
     if result is not None:
         return {**out, "closeout": "answered", "status": result["status"]}
-    if worker.closeout_count >= CLOSEOUT_CAP:
-        return {**out, "closeout": "unresponsive", "result_errors": errors}
-    return {**out, "closeout": "no_valid_result", "result_errors": errors}
+    return {**out, "closeout": unanswered(worker), "result_errors": errors}
+
+
+def unanswered(worker: Worker) -> str:
+    return (
+        "unresponsive" if worker.closeout_count >= CLOSEOUT_CAP else "no_valid_result"
+    )
 
 
 COMMAND_ERRORS = (
@@ -1399,18 +1384,21 @@ def cmd_finish(args: argparse.Namespace) -> dict[str, Any]:
     )
     target = ("-s", worker.session, "-b", worker.block_id)
 
+    headless = worker.mode == "headless"
+    if headless and args.force and not worker.finished and worker.exit_code is None:
+        worker = stop_turn(worker)
     with report_errors(out):
         out["state"] = "unknown"
         state = read_state(worker)
         out["closed"] |= state.closed
         del out["state"]
         out.update(state.interruption())
-        if worker.mode == "headless":
-            out.update(turn_facts(worker))
-            if out["state"] == "working" and not args.force:
-                return out
+        if headless and worker.exit_code is None and not out.get("state"):
+            return out | turn_facts(worker, state)
         result, errors = validate_result(worker, state)
         out.update(result_valid=result is not None, result=result, result_errors=errors)
+        if headless:
+            out.update(turn_facts(worker, state, (result, errors)))
     with report_errors(out):
         out["diff"] = diff_report(worker, out["result"])
     if not out["result_valid"] and not out["closed"]:
@@ -1427,7 +1415,7 @@ def cmd_finish(args: argparse.Namespace) -> dict[str, Any]:
     if args.force:
         out["forced"] = True
     if not out["closed"]:
-        if out.get("state") not in ("exited", "unknown"):
+        if not headless and out.get("state") not in ("exited", "unknown"):
             with report_errors(out):
                 rex("send-key", *target, "ctrl+c")
         with report_errors(out):
@@ -1444,16 +1432,7 @@ def cmd_finish(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def cmd_ls(_args: argparse.Namespace) -> dict[str, Any]:
-    fields = (
-        "label",
-        "agent",
-        "session",
-        "cwd",
-        "finished",
-        "prompt_sent",
-        "block_id",
-        "mode",
-    )
+    fields = "label agent session cwd finished prompt_sent block_id mode closeout_count".split()
     workers = []
     for path in sorted(state_root().glob("*/worker.json")):
         worker = load_worker(path.parent.name)
@@ -1495,6 +1474,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     submit.add_argument(
         "--limit", type=turn_limit, help="headless turn seconds (default 1800)"
+    )
+    submit.add_argument(
+        "--allow-tool",
+        action="append",
+        default=[],
+        metavar="RULE",
+        help="append a headless Claude --allowedTools rule (repeatable)",
     )
     submit.add_argument("--cwd")
     submit.add_argument("--prompt-file")
@@ -1563,15 +1549,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
-    tokens = sys.argv[1:] if argv is None else argv
-    for option in tokens:
-        if option == "--":
-            break
-        if option.startswith("-S") or option.split("=")[0] == "--server":
-            parser.error(
-                "-S/--server unsupported: rexw needs a local Rex server and /proc"
-            )
-    args = parser.parse_args(tokens)
+    args = parser.parse_args(argv)
     if args.command == "_turn":
         os.environ["XDG_STATE_HOME"] = str(args.directory.parent.parent)
         return run_turn(load_worker(args.directory.name))
@@ -1579,6 +1557,14 @@ def main(argv: list[str] | None = None) -> int:
         return record(args.session, Path(args.out))
 
     if args.command == "submit":
+        if args.allow_tool and (
+            args.agent != "claude"
+            or args.mode == "interactive"
+            or any(rule.startswith("-") for rule in args.allow_tool)
+        ):
+            parser.error(
+                "--allow-tool requires a headless Claude tool rule, not a flag"
+            )
         task = (args.agent, args.cwd, args.prompt_file)
         if args.resume and any(
             (*task, args.result, args.session, args.agent_args, args.mode, args.limit)

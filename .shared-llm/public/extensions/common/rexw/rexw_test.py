@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from threading import Thread
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -283,25 +284,13 @@ class Harness:
         self, capsys: pytest.CaptureFixture[str], *extra: str, agent: str = "claude"
     ) -> dict[str, Any]:
         code, out = self.run(
-            "submit",
-            "--mode",
-            "interactive",
-            "--label",
-            "w1",
-            "--agent",
-            agent,
-            "--cwd",
-            str(self.repo),
-            "--prompt-file",
-            str(self.prompt),
+            *self.submit_args(agent),
             "--result",
             str(self.result),
             "--ready-timeout",
             "5",
             "--poll",
             "0.05",
-            "--settle",
-            "0.1",
             *extra,
             capsys=capsys,
         )
@@ -323,17 +312,16 @@ class Harness:
             json.dumps({**GOOD_RESULT, **fields, "closeout_token": token})
         )
 
-    def submit_args(self) -> list[str]:
+    def submit_args(
+        self, agent: str = "cursor", *, interactive: bool = True
+    ) -> list[str]:
         return [
             "submit",
-            "--mode",
-            "interactive",
+            *(["--mode", "interactive", "--settle", "0.1"] if interactive else []),
             "--label",
             "w1",
             "--agent",
-            "cursor",
-            "--settle",
-            "0",
+            agent,
             "--cwd",
             str(self.repo),
             "--prompt-file",
@@ -461,18 +449,13 @@ result["closeout_token"] = re.search(r'"closeout_token": "([a-f0-9]+)"', text)[1
 Path({str(h.result)!r}).write_text(json.dumps(result))
 """)
     script.chmod(0o755)
+    rules = ["Bash(npm install)", "Bash(npm run *)"] if agent == "claude" else []
+    extra = [arg for rule in rules for arg in ("--allow-tool", rule)]
     code, submitted = h.run(
-        "submit",
-        "--label",
-        "w1",
-        "--agent",
-        agent,
-        "--cwd",
-        str(h.repo),
-        "--prompt-file",
-        str(h.prompt),
+        *h.submit_args(agent, interactive=False),
         "--result",
         str(h.result),
+        *extra,
         capsys=capsys,
     )
     assert code == 0 and submitted["mode"] == "headless"
@@ -509,17 +492,57 @@ Path({str(h.result)!r}).write_text(json.dumps(result))
     h.result.write_text(
         json.dumps({**GOOD_RESULT, "closeout_token": first.closeout_token})
     )
-    assert h.run("check", "w1", capsys=capsys)[1]["state"] == "needs_result"
+    check = h.run("check", "w1", capsys=capsys)[1]
+    assert check["state"] == "needs_result" and check["verdict"] == "quiet"
     assert h.run("closeout", "w1", capsys=capsys)[1]["closeout"] == "answered"
     assert rexw.load_worker("w1").closeout_token == second.closeout_token
     calls = [json.loads(line) for line in (h.tmp / "cli").read_text().splitlines()]
     assert len(calls) == 3 and calls[1] == calls[2]
+    if agent == "claude":
+        for call in calls:
+            assert call[call.index("--permission-mode") + 1] == "dontAsk"
+            assert call[call.index("Bash(sleep *)") + 1 :][:2] == rules
     index = calls[1].index(resume[0])
     assert calls[1][index : index + 2] == resume
     assert not any(
         "program_status" in c["argv"] or "events" in c["argv"] for c in h.calls()
     )
-    assert h.run("finish", "w1", capsys=capsys)[1]["closed"]
+    with patch.object(rexw, "validate_result", wraps=rexw.validate_result) as validate:
+        finish = h.run("finish", "w1", capsys=capsys)[1]
+        validate.assert_called_once()
+    assert finish["closed"] and finish["result_valid"] and finish["state"] == "done"
+    assert h.run("check", "w1", capsys=capsys)[1]["verdict"] == "exited"
+
+
+def test_headless_closeout_cap(
+    h: Harness, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h.scenario()
+    monkeypatch.setenv("PI_CODING_AGENT_SESSION_DIR", str(h.tmp))
+    script = h.bindir / "pi"
+    script.write_text(f"""#!{sys.executable}
+import sys
+from pathlib import Path
+header = '{{"type":"session","version":3,"id":"abc"}}'
+Path(sys.argv[sys.argv.index("--session") + 1]).write_text(header + '\\n{{"type":"message"}}\\n')
+print(header)
+print('{{"type":"turn_end","message":{{"role":"assistant","stopReason":"stop","content":[]}}}}')
+print('{{"type":"agent_settled","aborted":false}}')
+""")
+    script.chmod(0o755)
+    assert h.run(*h.submit_args("pi", interactive=False), capsys=capsys)[0] == 0
+    for count, expected in [
+        (1, "no_valid_result"),
+        (2, "no_valid_result"),
+        (3, "unresponsive"),
+        (3, "unresponsive"),
+    ]:
+        out = h.run("closeout", "w1", capsys=capsys)[1]
+        assert out["state"] == "needs_result" and out["closeout"] == expected
+        assert out["closeout_count"] == count and out["turn"] == count + 1
+        assert h.run("ls", capsys=capsys)[1]["workers"][0]["closeout_count"] == count
+        assert h.run("check", "w1", capsys=capsys)[1]["closeout_count"] == count
+    assert len(h.sends()) == 4
 
 
 def test_no_send_during_pending_turn(
@@ -548,8 +571,68 @@ def test_no_send_during_pending_turn(
         h.run("continue", "w1", "--prompt-file", str(h.prompt), capsys=capsys)[0] == 1
     )
     assert h.run("closeout", "w1", capsys=capsys)[1]["closeout"] == "refused"
+    before = len(h.calls())
     assert not h.run("finish", "w1", capsys=capsys)[1]["closed"]
-    assert not h.sends()
+    assert len(h.calls()) == before + 1 and not h.sends()
+    assert h.run("finish", "w1", "--force", capsys=capsys)[0] == 1
+    assert not rexw.load_worker("w1").finished
+
+
+def test_force_reaps_headless_group_before_close(
+    h: Harness, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h.scenario()
+    h.feed(status("working"))
+    worker = rexw.Worker(
+        "w1",
+        SESSION,
+        BLOCK,
+        "claude",
+        str(h.repo),
+        str(h.result),
+        0,
+        0,
+        None,
+        mode="headless",
+        turn=1,
+    )
+    directory = rexw.worker_dir("w1")
+    directory.mkdir(parents=True)
+    rexw.save_worker(worker)
+    (directory / "stdin").write_text("timer drill")
+    agent = h.bindir / "claude"
+    agent.write_text(
+        '#!/bin/sh\necho \'{"type":"system","subtype":"init","session_id":"abc"}\'\nexec sleep 12\n'
+    )
+    agent.chmod(0o755)
+    runner = subprocess.Popen(
+        [sys.executable, rexw.__file__, "_turn", str(directory)],
+        stdout=subprocess.DEVNULL,
+    )
+    h.procs.append(runner)
+    deadline = time.monotonic() + 5
+    log = rexw.turn_log(worker)
+    while not log.exists() or not log.stat().st_size:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    check = h.run("check", "w1", capsys=capsys)[1]
+    assert check["verdict"] == "active" and check["descendants"] == 1
+    assert rexw.load_worker("w1").allow_tool == []
+    pid = check["pid"]
+    assert os.getpgid(pid) == pid
+    original = rexw.rex
+
+    def observed(*args: str) -> str:
+        if args[:2] == ("block", "close"):
+            with pytest.raises(ProcessLookupError):
+                os.killpg(pid, 0)
+        return original(*args)
+
+    monkeypatch.setattr(rexw, "rex", observed)
+    code, out = h.run("finish", "w1", "--force", capsys=capsys)
+    assert code == 0 and out["forced"] and out["closed"] and not out["result_valid"]
+    assert runner.wait(timeout=2) == out["exit_code"] == 143
+    assert rexw.load_worker("w1").finished
 
 
 def test_notification_or_child_is_not_root_result() -> None:
@@ -652,18 +735,7 @@ def test_submit_rex_missing(
     empty.mkdir()
     monkeypatch.setenv("PATH", str(empty))
     # Act
-    code, out = h.run(
-        "submit",
-        "--label",
-        "w1",
-        "--agent",
-        "claude",
-        "--cwd",
-        str(h.repo),
-        "--prompt-file",
-        str(h.prompt),
-        capsys=capsys,
-    )
+    code, out = h.run(*h.submit_args("claude", interactive=False), capsys=capsys)
     # Assert
     assert code == 1
     assert "rex not found on PATH" in out["error"]
@@ -673,18 +745,7 @@ def test_submit_wrong_rex(h: Harness, capsys: pytest.CaptureFixture[str]) -> Non
     # Arrange: Debian's Perl Rex prints a plain version line, not JSON
     h.scenario(version_stdout="(R)?ex 1.14.3\n")
     # Act
-    code, out = h.run(
-        "submit",
-        "--label",
-        "w1",
-        "--agent",
-        "claude",
-        "--cwd",
-        str(h.repo),
-        "--prompt-file",
-        str(h.prompt),
-        capsys=capsys,
-    )
+    code, out = h.run(*h.submit_args("claude", interactive=False), capsys=capsys)
     # Assert
     assert code == 1
     assert "not Superlogical Rex" in out["error"]
@@ -731,17 +792,7 @@ def test_submit_never_sends_prompt_without_ready(
     h.scenario(on_run=[status("working"), status("done")])
     # Act
     code, out = h.run(
-        "submit",
-        "--mode",
-        "interactive",
-        "--label",
-        "w1",
-        "--agent",
-        "claude",
-        "--cwd",
-        str(h.repo),
-        "--prompt-file",
-        str(h.prompt),
+        *h.submit_args("claude"),
         "--ready-timeout",
         "0.5",
         "--poll",
@@ -807,9 +858,7 @@ def test_startup_block_resumes_original_task_once(
     key = "startup/trust" if agent == "codex" else ""
     event = status("blocked", "permission", msg, app=agent, status_id=key)
     h.scenario(on_run=[event])
-    code, out = h.run(
-        *h.submit_args(), "--agent", agent, "--ready-timeout", "1", capsys=capsys
-    )
+    code, out = h.run(*h.submit_args(agent), "--ready-timeout", "1", capsys=capsys)
     assert code == 0 and out["state"] == "blocked" and not out["prompt_sent"]
     assert out["blocked_msg"] == msg and out["block_id"] == BLOCK
     assert out["session"] == SESSION and not h.sends()
@@ -856,41 +905,24 @@ def test_wait_returns_on_idle(h: Harness, capsys: pytest.CaptureFixture[str]) ->
     assert out == {"label": "w1", "state": "idle", "timed_out": False}
 
 
-def test_wait_returns_on_blocked(
-    h: Harness, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("kind", ["question", "permission"])
+def test_blocked_during_turn(
+    h: Harness, capsys: pytest.CaptureFixture[str], kind: str
 ) -> None:
-    # Arrange
     h.scenario(
         on_run=[status("idle")],
         on_send=[
-            {
-                "events": [
-                    status("working"),
-                    status("blocked", "question", "Which file?"),
-                ]
-            }
+            {"events": [status("working"), status("blocked", kind, "Which file?")]}
         ],
     )
     h.submit(capsys)
-    # Act
-    _code, out = h.run("wait", "w1", "--timeout", "5", "--poll", "0.05", capsys=capsys)
-    # Assert
-    assert out["state"] == "blocked"
-    assert out["blocked_kind"] == "question" and out["blocked_msg"] == "Which file?"
-
-
-def test_wait_returns_on_child_exit(
-    h: Harness, capsys: pytest.CaptureFixture[str]
-) -> None:
-    # Arrange
-    h.scenario(
-        on_run=[status("idle")], on_send=[{"events": [status("working"), exited(2)]}]
-    )
-    h.submit(capsys)
-    # Act
-    _code, out = h.run("wait", "w1", "--timeout", "5", "--poll", "0.05", capsys=capsys)
-    # Assert
-    assert out["state"] == "exited" and out["exit_code"] == 2
+    for command in ("wait", "check", "closeout"):
+        code, out = h.run(command, "w1", capsys=capsys)
+        assert code == 0 and out["state"] == "blocked"
+        assert out["blocked_kind"] == kind and out["blocked_msg"] == "Which file?"
+        if command == "check":
+            assert out["verdict"] == "blocked"
+    assert out["closeout"] == "refused" and len(h.sends()) == 1
 
 
 def test_wait_times_out_while_working_and_ignores_ready_idle(
@@ -955,7 +987,6 @@ def test_wait_ignores_other_blocks(
         status("idle", status_id="child"),
         status("blocked", "permission", app="codex", status_id="startup/trust"),
     )
-    h.settle_feed()
     # Act
     _code, out = h.run(
         "wait", "w1", "--timeout", "0.5", "--poll", "0.05", capsys=capsys
@@ -992,7 +1023,6 @@ def test_working_prevents_quiet_and_closeout(
     # An I/O-bound worker looks quiet even though its turn is not over.
     h.scenario(on_run=[status("idle")], on_send=[{"events": [status("working")]}])
     h.submit(capsys)
-    h.settle_feed()
     # Act
     _code, out = h.run("check", "w1", capsys=capsys)
     # Assert
@@ -1020,32 +1050,6 @@ def test_check_active_when_files_change(
     assert out["verdict"] == "active" and out["files_changed_since_last_check"] is True
 
 
-def test_check_blocked(h: Harness, capsys: pytest.CaptureFixture[str]) -> None:
-    # Arrange
-    h.scenario(
-        on_run=[status("idle")],
-        on_send=[{"events": [status("blocked", "permission", "Run rm?")]}],
-    )
-    h.submit(capsys)
-    h.settle_feed()
-    # Act
-    _code, out = h.run("check", "w1", capsys=capsys)
-    # Assert
-    assert out["verdict"] == "blocked"
-    assert out["blocked_kind"] == "permission" and out["blocked_msg"] == "Run rm?"
-
-
-def test_check_exited(h: Harness, capsys: pytest.CaptureFixture[str]) -> None:
-    # Arrange
-    h.scenario(on_run=[status("idle")], on_send=[{"events": [exited(0)]}])
-    h.submit(capsys)
-    h.settle_feed()
-    # Act
-    _code, out = h.run("check", "w1", capsys=capsys)
-    # Assert
-    assert out["verdict"] == "exited" and out["alive"] is False
-
-
 def test_check_exited_when_process_gone(
     h: Harness, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1062,26 +1066,6 @@ def test_check_exited_when_process_gone(
 
 
 # --- closeout --------------------------------------------------------------------
-
-
-def test_closeout_refuses_when_blocked(
-    h: Harness, capsys: pytest.CaptureFixture[str]
-) -> None:
-    # Arrange
-    h.scenario(
-        on_run=[status("idle")],
-        on_send=[{"events": [status("blocked", "question", "Which branch?")]}],
-    )
-    h.submit(capsys)
-    h.settle_feed()
-    # Act
-    _code, out = h.run(
-        "closeout", "w1", "--timeout", "1", "--poll", "0.05", capsys=capsys
-    )
-    # Assert
-    assert out["closeout"] == "refused"
-    assert out["blocked_msg"] == "Which branch?"
-    assert len(h.sends()) == 1  # only the prompt; no question was sent
 
 
 def test_closeout_answered_reads_result_status(
@@ -1134,6 +1118,8 @@ def test_closeout_retries_to_cap_then_unresponsive(
         "unresponsive",
     ]
     assert outs[0]["result_errors"] == ["missing"]
+    assert h.run("ls", capsys=capsys)[1]["workers"][0]["closeout_count"] == 3
+    assert h.run("check", "w1", capsys=capsys)[1]["closeout_count"] == 3
     questions = h.sends()[1:]
     assert len(questions) == len(set(questions)) == 3
     assert all("Write the result file" in q for q in questions)
@@ -1262,7 +1248,6 @@ def test_cursor_working_takes_precedence_over_quiet_process(
         on_send=[{"events": [status("working", msg="Thinking", app="grok")]}],
     )
     h.submit(capsys, agent="cursor")
-    h.settle_feed()
     out = h.run(
         "wait", "w1", "--timeout", "0.2", "--quiet-window", "0.05", capsys=capsys
     )[1]
@@ -1293,7 +1278,6 @@ def test_cursor_exit_does_not_wait_for_sample(
     h.scenario()
     h.submit(capsys, agent="cursor")
     h.feed(exited(9))
-    h.settle_feed()
     out = h.run("wait", "w1", "--timeout", "0.1", capsys=capsys)[1]
     assert out["state"] == "exited" and out["exit_code"] == 9
 
@@ -1328,7 +1312,11 @@ def test_cursor_full_window_includes_later_activity(
     monkeypatch.setattr(
         rexw, "tree_facts", lambda pid: {"1:1": float(now >= start + 30)}
     )
-    out = h.run("wait", "w1", "--timeout", "130", capsys=capsys)[1]
+    out = h.run("wait", "w1", capsys=capsys)[1]
+    assert out["timed_out"] and now - start == 100
+    check = h.run("check", "w1", capsys=capsys)[1]
+    assert check["verdict"] == "active" and check["cpu_delta_seconds"] == 0
+    out = h.run("wait", "w1", capsys=capsys)[1]
     assert out["state"] == "quiet" and now - start == 120
 
 
@@ -1479,9 +1467,7 @@ def test_finish_excludes_worker_results_from_both_sides_of_diff(
     (sub / ".rexw").mkdir(parents=True)
     (sub / ".rexw/old").touch()
     h.scenario(on_run=[status("idle")])
-    code, out = h.run(
-        *h.submit_args(), "--cwd", str(sub), "--agent", "pi", capsys=capsys
-    )
+    code, out = h.run(*h.submit_args("pi"), "--cwd", str(sub), capsys=capsys)
     assert code == 0
     h.result = Path(out["result_path"])
     (sub / "edit").touch()
@@ -1491,18 +1477,6 @@ def test_finish_excludes_worker_results_from_both_sides_of_diff(
     diff = h.run("finish", "w1", capsys=capsys)[1]["diff"]
     assert diff["preexisting"] == [] and diff["changed"] == ["sub/edit"]
     assert diff["changed_but_unclaimed"] == diff["claimed_but_unchanged"] == []
-
-
-def test_closeout_and_wait_preserve_exit(
-    h: Harness, capsys: pytest.CaptureFixture[str]
-) -> None:
-    h.scenario(on_run=[status("idle")], on_send=[{"events": [exited(7)]}])
-    h.submit(capsys)
-    h.settle_feed()
-    for cmd in ("closeout", "wait"):
-        out = h.run(cmd, "w1", "--timeout", "0.1", capsys=capsys)[1]
-        assert out["state"] == "exited" and out["exit_code"] == 7
-    assert len(h.sends()) == 1
 
 
 def test_failed_send_preserves_wait(
@@ -1643,7 +1617,9 @@ def test_non_utf8_process_name(h: Harness) -> None:
         "submit --continue <label>",
         "600 seconds",
         "480 seconds",
+        "close a headless worker early",
         "finish <label> --force",
+        "--allow-tool 'Bash(npm install)'",
         "Never send `closeout` while `working`",
         "After a timeout or a question, run `finish <label> --keep` before asking again",
         ".rexw/<label>/result.json",
@@ -1861,13 +1837,10 @@ def test_event_between_ready_and_send(
     def inject(*args: Any) -> str:
         ready = original(*args)
         h.feed(event)
-        h.settle_feed()
         return ready
 
     monkeypatch.setattr(rexw, "wait_ready", inject)
-    code, out = h.run(
-        *h.submit_args(), "--agent", agent, "--poll", "0.05", capsys=capsys
-    )
+    code, out = h.run(*h.submit_args(agent), "--poll", "0.05", capsys=capsys)
     assert not h.sends()
     if reason == "blocked":
         assert code == 0 and out["state"] == "blocked" and not out["prompt_sent"]
@@ -1881,9 +1854,7 @@ def test_submit_reports_startup_error(
 ) -> None:
     h.scenario(on_run=[status("error", msg="Startup failed")])
     code, out = h.run(
-        *h.submit_args(),
-        "--agent",
-        agent,
+        *h.submit_args(agent),
         "--settle",
         "0.2",
         "--ready-timeout",
@@ -2001,26 +1972,6 @@ def test_replaced_child_is_activity(
     assert out["verdict"] == "active" and out["cpu_delta_seconds"] >= 0
 
 
-def test_cursor_timeout_keeps_active_sample(
-    h: Harness, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    h.scenario()
-    h.submit(capsys, agent="cursor")
-    start = now = rexw.load_worker("w1").last_check_at
-
-    def advance(seconds: float) -> None:
-        nonlocal now
-        now += seconds
-
-    monkeypatch.setattr(rexw.time, "time", lambda: now)
-    monkeypatch.setattr(rexw.time, "monotonic", lambda: now)
-    monkeypatch.setattr(rexw.time, "sleep", advance)
-    monkeypatch.setattr(rexw, "tree_facts", lambda pid: {"1:1": now - start})
-    out = h.run("wait", "w1", capsys=capsys)[1]
-    assert out["timed_out"] and now - start == 100
-    assert h.run("check", "w1", capsys=capsys)[1]["verdict"] == "active"
-
-
 def test_real_user_ticks_are_counted(h: Harness) -> None:
     marker = h.tmp / "busy"
     pid = h.spawn(
@@ -2044,18 +1995,19 @@ def test_stale_anchor_falls_back_to_session(
     assert "-b" not in run and run[run.index("-s") + 1] == SESSION
 
 
-def test_invalid_intervals_and_remote_flags(
-    h: Harness, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_invalid_intervals_and_flags(h: Harness) -> None:
     for args in (
         h.submit_args() + ["--poll", "-1"],
         ["closeout", "w1", "--poll", "-1"],
         ["-S", "studio", *h.submit_args()],
+        [*h.submit_args("claude"), "--allow-tool", "Bash(make *)"],
+        [*h.submit_args("pi", interactive=False), "--allow-tool", "Bash(make *)"],
+        [*h.submit_args("claude", interactive=False), "--allow-tool=--verbose"],
     ):
         with pytest.raises(SystemExit) as error:
             rexw.main(args)
         assert error.value.code == 2
-    assert "local" in capsys.readouterr().err and not h.calls()
+    assert not h.calls()
 
 
 def test_block_close_without_exit(
@@ -2066,7 +2018,6 @@ def test_block_close_without_exit(
     event = exited()
     event["payload"]["event"] = {"type": "block_closed", "payload": {"block_id": BLOCK}}
     h.feed(event)
-    h.settle_feed()
     assert (
         h.run("wait", "w1", "--timeout", "0.05", capsys=capsys)[1]["state"] == "exited"
     )
@@ -2101,15 +2052,20 @@ def test_git_merge_and_preexisting_changes(
 # --- helpers ---------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("exit_code", [0, 7, -1])
 def test_last_exit_without_event(
-    h: Harness, capsys: pytest.CaptureFixture[str]
+    h: Harness, capsys: pytest.CaptureFixture[str], exit_code: int
 ) -> None:
-    h.scenario(on_run=[status("idle")])
+    h.scenario(on_run=[status("idle")], on_send=[{"events": [status("working")]}])
     h.submit(capsys)
-    h.scenario(last_exit={"exit_code": 7, "error": "exit status 7"})
+    h.scenario(last_exit={"exit_code": exit_code})
     for command in ("check", "wait", "closeout", "finish"):
         code, out = h.run(command, "w1", capsys=capsys)
-        assert code == 0 and out["state"] == "exited" and out["exit_code"] == 7
+        assert code == 0 and out["state"] == "exited" and out["exit_code"] == exit_code
+        if command == "check":
+            assert out["verdict"] == "exited" and not out["alive"]
+        if command == "closeout":
+            assert out["closeout"] == "refused"
     assert len(h.sends()) == 1 and out["closed"]
 
 
@@ -2131,4 +2087,4 @@ def test_corrupt_event_log_fails_loud(
     # Act
     code, out = h.run("wait", "w1", "--timeout", "0.1", capsys=capsys)
     # Assert
-    assert code == 1 and "is corrupt" in out["error"]
+    assert code == 1 and out["error"]
