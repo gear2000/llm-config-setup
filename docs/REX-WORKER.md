@@ -4,11 +4,13 @@
 
 ## Prerequisites
 
-- **Rex**, installed by your dotfiles, not by this kit. Run `rex --version` and check that it names Superlogical Rex. Debian ships an unrelated Perl tool that is also called `rex`; `rexw submit` refuses it (it checks `rex version --json`).
+- **Rex**, installed by your dotfiles, not by this kit. Run `rex --version` and check that it names Superlogical Rex. Debian ships an unrelated Perl tool that is also called `rex`; the worker tool rejects it by checking `rex version --json`.
 - Run inside a **local Rex session** or pass `--session <target>` to `submit`. `rexw` compares Rex PIDs with local `/proc`. Leave `REX_SERVER` unset or use a local Unix socket path such as `unix:///run/rex/server.sock`. Host labels, network addresses and `-S` are unsupported. Do not use a forwarded socket.
 - Agents that report their own status (OSC 7501): Claude Code 2.1.295+, Codex rust-v0.163.0+, Pi 1.1.0+. Cursor CLI works without it, through process facts.
-- Linux with `/proc` and pidfd support, and `~/.local/bin` on your `PATH`. List at least one harness under `global:` in `~/.shared-llm.yaml`; with `global: []` a destination can get the skill but not the command. The global step of `just update` copies `rexw.py` into `~/.shared-llm/generated/extensions/common/rexw/` and links `~/.local/bin/rexw` to that copy. The kit only re-points or removes the link recorded in `~/.shared-llm/manifest.json`. It warns and leaves a real file or unrecorded link alone, even if the link points to the generated copy. It never scans the rest of `~/.local/bin`. To skip the deployment, add `extensions/common/rexw` to `exclude:`.
+- Linux with `/proc` and pidfd support. List at least one harness under `global:` in `~/.shared-llm.yaml` and run `just update`. With `global: []`, a destination can get the skill but not the executable. To skip the copy, add `extensions/common/rexw` to `exclude:`.
 - Do not run `rex skill setup`. It writes `~/.claude/settings.json` and `~/.codex/hooks.json`, which this kit and your dotfiles manage.
+
+Run `~/.shared-llm/generated/extensions/common/rexw/rexw.py <subcommand>` directly. The kit does not put `rexw` on `PATH`. On upgrade it removes the old `~/.local/bin/rexw` link only if the manifest records it and the link still names that exact absolute path.
 
 ## The five commands
 
@@ -16,13 +18,13 @@ Commands return one JSON object. Runtime errors include `error` and exit 1. Argu
 
 | Step | Command | What it does |
 | --- | --- | --- |
-| 1 | `rexw submit --label L --agent A --cwd DIR --prompt-file F [--result PATH] [--session S] -- <agent args>` | Confirms event delivery, then opens a block below the caller or the selected session's focused block. Waits for `idle` (a settle delay for Cursor), then sends the task and result instructions. |
-| 2 | `rexw wait L [--timeout 480]` | On `idle`, `done`, `quiet` or `working` with `timed_out: true`, run `check`. On `error`, inspect the screen first, then `check`. Answer `blocked` once. On `exited`, run `finish`. Clearing a status does not end the wait. |
-| 3 | `rexw check L` | Reads process facts (CPU, child processes, file changes) and returns `active`, `quiet`, `blocked` or `exited`. |
-| 4 | `rexw closeout L` | Always ask a live, quiet worker, even if a result exists. Check `state` and `wait.state` first. If `blocked`, answer instead of closing. If `exited`, finish. Both can return `refused`. On `answered`, keep the answer even if `wait.timed_out` is true. In that case run `check` and finish once quiet, without asking again. Retry `no_valid_result` only when quiet. Stop asking at `unresponsive` (3 asks). |
-| 5 | `rexw finish L [--keep]` | Validates the result, compares it with the git diff since submit and closes the block and recorder. `--keep` only validates and reports. The worker stays unfinished and recording until you run `finish` without `--keep`. |
+| 1 | `~/.shared-llm/generated/extensions/common/rexw/rexw.py submit --label L --agent A --cwd DIR --prompt-file F [--result PATH] [--session S] -- <agent args>` | Confirms event delivery, then opens a block below the caller or the selected session's focused block. Waits for `idle` (a settle delay for Cursor), then sends the task and result instructions. |
+| 2 | `~/.shared-llm/generated/extensions/common/rexw/rexw.py wait L [--timeout 480]` | On `idle`, `done`, `quiet` or `working` with `timed_out: true`, run `check`. On `error`, inspect the screen first, then `check`. Answer `blocked` once. On `exited`, run `finish`. Clearing a status does not end the wait. |
+| 3 | `~/.shared-llm/generated/extensions/common/rexw/rexw.py check L` | Reads process facts (CPU, child processes, file changes) and returns `active`, `quiet`, `blocked` or `exited`. |
+| 4 | `~/.shared-llm/generated/extensions/common/rexw/rexw.py closeout L` | Always ask a live, quiet worker, even if a result exists. Check `state` and `wait.state` first. If `blocked`, answer instead of closing. If `exited`, finish. Both can return `refused`. On `answered`, keep the answer even if `wait.timed_out` is true. In that case run `check` and finish once quiet, without asking again. Retry `no_valid_result` only when quiet. Stop asking at `unresponsive` (3 asks). |
+| 5 | `~/.shared-llm/generated/extensions/common/rexw/rexw.py finish L [--keep]` | Validates the result, compares it with the git diff since submit and closes the block and recorder. `--keep` only validates and reports. The worker stays unfinished and recording until you run `finish` without `--keep`. |
 
-`rexw ls` lists workers across sessions. Never close a label because `submit` failed. Match the session ID, block ID and worktree to your assignment before resuming or closing. If unsure, ask the owner. `prompt_sent: false` means delivery is unconfirmed. Use `finish` only for cleanup, not `wait` or `closeout`. If you already asked for closeout before losing context, recover the answer with `finish --keep` and check activity before closing. Do not invalidate a valid answer by asking again.
+`~/.shared-llm/generated/extensions/common/rexw/rexw.py ls` lists workers across sessions. Never close a label because `submit` failed. Match the session ID, block ID and worktree to your assignment before resuming or closing. If unsure, ask the owner. `prompt_sent: false` means delivery is unconfirmed. Use `finish` only for cleanup, not `wait` or `closeout`. If you already asked for closeout before losing context, recover the answer with `~/.shared-llm/generated/extensions/common/rexw/rexw.py finish L --keep` and check activity before closing. Do not invalidate a valid answer by asking again.
 
 Model and effort are the agent's own CLI flags, passed after `--`.
 
@@ -34,13 +36,13 @@ Run this inside local Rex with a fresh label. Outside Rex add `--session <target
 git worktree add ../myrepo-fix-parser -b fix/parser
 printf 'Fix the off-by-one in src/parser.py and add a test.\n' > /tmp/task.md
 
-rexw submit --label fix-parser --agent claude --cwd ../myrepo-fix-parser \
-  --prompt-file /tmp/task.md -- --model <model-id>
-rexw wait fix-parser        # on timeout, check even if still working
-rexw check fix-parser       # "active" -> wait again; "quiet" -> close out
-rexw closeout fix-parser    # "answered", "status": "done"
-rexw finish fix-parser --keep  # check for a late question before closing
-rexw finish fix-parser         # result + diff report; block closed
+~/.shared-llm/generated/extensions/common/rexw/rexw.py submit --label fix-parser \
+  --agent claude --cwd ../myrepo-fix-parser --prompt-file /tmp/task.md -- --model <model-id>
+~/.shared-llm/generated/extensions/common/rexw/rexw.py wait fix-parser        # check on timeout
+~/.shared-llm/generated/extensions/common/rexw/rexw.py check fix-parser       # active: wait again
+~/.shared-llm/generated/extensions/common/rexw/rexw.py closeout fix-parser    # once quiet
+~/.shared-llm/generated/extensions/common/rexw/rexw.py finish fix-parser --keep  # check for a late question
+~/.shared-llm/generated/extensions/common/rexw/rexw.py finish fix-parser         # report and close
 ```
 
 If `wait`, `check` or `closeout` reports `blocked`, read `blocked_msg`. Check `blocked_at` and inspect `rex capture -s <session> -b <block_id> --trim` if the message is missing or repeated. Identical text can belong to a new question. Answer only a confirmed pending request:

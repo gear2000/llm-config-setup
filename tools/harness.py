@@ -2609,16 +2609,14 @@ def manifest_path() -> Path:
 
 GENERATED_MARKER = "/.shared-llm/generated/"
 
-# rexw: the one-worker Rex tool, a whole file (never composed). Its generated copy
-# keeps the source layout; the home link is the command name on PATH.
-REXW_SOURCE_REL = "extensions/common/rexw/rexw.py"  # under .shared-llm/public/
-REXW_GENERATED_REL = "extensions/common/rexw/rexw.py"  # under the generated root
-REXW_HOME_REL = ".local/bin/rexw"
+REXW_REL = "extensions/common/rexw/rexw.py"
+LEGACY_REXW_LINK = ".local/bin/rexw"
 
 LOCK_PATH_REL = ".shared-llm/.global.lock"
 
-# Directories managed as a whole. Never walk .local/bin: only the exact rexw
-# link is eligible, and only a valid manifest can establish ownership there.
+# The ONLY home surfaces this kit deploys into. Everything the manifest may ever
+# delete has to live under one of them — a recorded path outside them is a sign
+# of a hand-edited or corrupted manifest, not of something we deployed.
 MANAGED_HOME_RELS = (".claude", ".pi", ".agents", ".config/herdr")
 
 # The two mutable settings files, the only paths kind "settings" may name.
@@ -2639,7 +2637,7 @@ GENERATED_FILES = (
     "claude/statusline.sh",
     "extensions/common/upagent/offerings.yaml",
     "herdr-config.toml",
-    REXW_GENERATED_REL,
+    REXW_REL,
 )
 
 
@@ -3065,8 +3063,18 @@ class HomeManifest:
         path = manifest_path()
         if not path.is_file():
             return {}, True
+
+        # A duplicate key can disguise a different owner of the old PATH link.
+        duplicate = False
+
+        def track_duplicates(pairs: list[tuple[str, Any]]) -> dict:
+            nonlocal duplicate
+            obj = dict(pairs)
+            duplicate |= len(obj) != len(pairs)
+            return obj
+
         try:
-            data = json.loads(path.read_text())
+            data = json.loads(path.read_text(), object_pairs_hook=track_duplicates)
         except (json.JSONDecodeError, OSError, UnicodeDecodeError):
             return {}, False
         if not isinstance(data, dict) or data.get("version") != self.MANIFEST_VERSION:
@@ -3075,6 +3083,13 @@ class HomeManifest:
         if not isinstance(paths, dict):
             return {}, False
         for key, meta in paths.items():
+            # Only the old writer's exact record may reach the one-time migration.
+            if key == str(HOME / LEGACY_REXW_LINK):
+                if duplicate or type(data["version"]) is not int or meta != {
+                    "kind": "link", "source": str(generated_root() / REXW_REL)
+                }:
+                    return {}, False
+                continue
             if not self._valid_entry(key, meta):
                 return {}, False
         return paths, True
@@ -3095,11 +3110,7 @@ class HomeManifest:
             return False
         if not _is_canonical_abs(key):
             return False
-        if key == str(HOME / REXW_HOME_REL):
-            return meta == {
-                "kind": "link",
-                "source": str(generated_root() / REXW_GENERATED_REL),
-            }
+        # Deletion targets live only on the home surfaces we deploy into.
         if not any(_is_under(Path(key), root) for root in managed_home_roots()):
             return False
         kind = meta.get("kind")
@@ -3191,6 +3202,17 @@ class HomeManifest:
             self.quarantine(log)
             self.reconstruct(log)
         else:
+            # Forget the old record even if the user replaced the command.
+            # Never follow a redirected bin directory or normalize the target.
+            old = HOME / LEGACY_REXW_LINK
+            if (
+                self.previous.pop(str(old), None)
+                and not old.parent.parent.is_symlink()
+                and not old.parent.is_symlink()
+                and old.is_symlink()
+                and os.readlink(old) == str(generated_root() / REXW_REL)
+            ):
+                old.unlink()
             self._prune_stale_home(log)
         self._write(log)
 
@@ -3213,11 +3235,6 @@ class HomeManifest:
         delete their sources and leave them dangling — this scan is what makes
         the cleanup safe regardless of how the previous run ended."""
         live: set[Path] = set()
-        # A lost manifest must not strand rexw. Protect its target without
-        # letting reconstruct() adopt a link from the user's PATH.
-        rexw = HOME / REXW_HOME_REL
-        if _link_points_generated(rexw):
-            live.add(Path(_absolute_link_target(rexw)))
         for entry in _managed_home_links():
             if _link_points_generated(entry):
                 live.add(Path(_absolute_link_target(entry)))
@@ -3235,8 +3252,8 @@ class HomeManifest:
                 continue
             dest = Path(dest_str)
             if dest.is_symlink():
-                ours = os.readlink(dest) == meta["source"] or (
-                    dest != HOME / REXW_HOME_REL and _link_points_generated(dest)
+                ours = _link_points_generated(dest) or os.readlink(dest) == meta.get(
+                    "source"
                 )
                 if ours:
                     dest.unlink()
@@ -4279,36 +4296,6 @@ def _migrate_legacy_pi_agents(kit: Path, staged_agents: Path, log: RunLog) -> No
     log.always(f"  legacy ~/.pi/agents: migrated {removed}, removed empty dir")
 
 
-def _install_rexw(
-    source: Path, enabled: bool, manifest: HomeManifest, log: RunLog
-) -> None:
-    """Manage one command, never reconcile its parent directory."""
-    dest = HOME / REXW_HOME_REL
-    generated = generated_root() / REXW_GENERATED_REL
-    target = os.readlink(dest) if dest.is_symlink() else None
-    if target is not None or dest.exists():
-        # Even a link to the expected copy can be the user's. Require both
-        # the validated record and a live target matching that record.
-        prior = manifest.previous.get(str(dest))
-        if not prior or target not in (
-            prior["source"], os.path.relpath(generated, dest.parent)
-        ):
-            log.always(f"  rexw: skipping foreign path {dest}; leaving it untouched")
-            return
-    if not enabled or not source.is_file():
-        return  # finalize retires the recorded link before its generated copy
-
-    _sync_generated_file(source, generated)
-    manifest.mark_generated(generated)
-    if target != str(generated):
-        if target is not None:
-            dest.unlink()  # restore the absolute spelling of a relative link
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.symlink_to(generated)
-        log.always(f"  rexw: linked {dest} -> {generated}")
-    manifest.record_link(dest, generated)
-
-
 def do_home_runtime(
     cfg: dict, log: RunLog, manifest: HomeManifest | None = None
 ) -> None:
@@ -4338,15 +4325,17 @@ def do_home_runtime(
     # cursor shares codex's home surface (~/.agents/skills) — collapse it so the
     # same dir is never reconciled twice under two tokens.
     wanted = list(dict.fromkeys("codex" if h == "cursor" else h for h in wanted))
-    kit = project_root()
-    kit_shared = kit / ".shared-llm" / PUBLIC_DIR
-    exclude = cfg.get("exclude", [])
-    rexw = kit_shared / REXW_SOURCE_REL
-    enabled = bool(wanted) and not _is_excluded(rexw, kit_shared, exclude)
-    _install_rexw(rexw, enabled, manifest, log)
     if not wanted:
         return
+    kit = project_root()
+    kit_shared = kit / ".shared-llm" / PUBLIC_DIR
     staging = kit / "examples"
+    exclude = cfg.get("exclude", [])
+    rexw = kit_shared / REXW_REL
+    if rexw.is_file() and not _is_excluded(rexw, kit_shared, exclude):
+        generated = generated_root() / REXW_REL
+        _sync_generated_file(rexw, generated)
+        manifest.mark_generated(generated)
     log.always(
         f"home-runtime: {', '.join(wanted)}"
         + (f"  (exclude: {', '.join(exclude)})" if exclude else "")

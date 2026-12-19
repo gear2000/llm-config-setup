@@ -1040,15 +1040,11 @@ def test_rex_worker_skill_composes_and_links_to_every_harness(tmp_path: Path) ->
 
     skill = (dest / ".claude/skills/rex-worker/SKILL.md").read_text()
     assert skill.startswith("---\nname: rex-worker\n")
-    for step in (
-        "rexw submit",
-        "rexw wait",
-        "rexw check",
-        "rexw closeout",
-        "rexw finish",
-    ):
-        assert step in skill
-    assert "rexw ls" in skill and "rex skill setup" in skill
+    command = "~/.shared-llm/generated/extensions/common/rexw/rexw.py"
+    for step in ("submit", "wait", "check", "closeout", "finish", "ls"):
+        assert f"{command} {step}" in skill
+        assert f"rexw {step}" not in skill
+    assert "rex skill setup" in skill and ".local/bin" not in skill
     for fact in ("2.1.295", "rust-v0.163.0", "1.1.0", "dotfiles", "rex capture"):
         assert fact in skill
     for base in (".pi/agent/skills", ".agents/skills"):
@@ -1961,7 +1957,7 @@ def test_disabling_a_harness_retires_its_whole_generated_pieces(
         else:
             assert not p.exists(), f"{p} survived the retirement"
     # And no home link survives pointing at any of it.
-    for base in (home / ".claude", home / ".pi", home / ".config", home / ".local"):
+    for base in (home / ".claude", home / ".pi", home / ".config"):
         if not base.is_dir():
             continue
         for entry in base.rglob("*"):
