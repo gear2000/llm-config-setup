@@ -16,7 +16,7 @@ Hand one bounded task to one sub-agent. Run `~/.shared-llm/generated/extensions/
    ```bash
    ~/.shared-llm/generated/extensions/common/rexw/rexw.py submit --label <label> --agent <claude|codex|pi|cursor> --cwd <worktree> --prompt-file <file> -- <agent CLI args>
    ```
-   Pass model and effort after `--`. Save `session`, `block_id`, `state_dir` and `result_path` from the JSON reply. Never finish a label just because submit failed. Follow the ownership check below.
+   Pass model and effort after `--`. Save `session`, `block_id`, `state_dir` and the absolute `result_path` from the JSON reply. Relative result paths start at the worker's `--cwd`. Never finish a label just because submit failed. Follow the ownership check below.
 2. **Wait.** `~/.shared-llm/generated/extensions/common/rexw/rexw.py wait <label>` waits up to 480 seconds. Read `state`:
    - `working` with `timed_out: true` → step 3.
    - `idle`, `done` or `quiet` → step 3. None proves completion.
@@ -35,7 +35,7 @@ Hand one bounded task to one sub-agent. Run `~/.shared-llm/generated/extensions/
    - Other `answered` → step 5. Read `status` for the outcome.
    - `no_valid_result` → read `result_errors`. If the wait timed out, return to step 3. Otherwise repeat step 4.
    - `unresponsive` → stop asking (cap 3). If still working, check activity before closing. When quiet or exited, go to step 5 and report it.
-5. **Finish.** For a live worker, run `~/.shared-llm/generated/extensions/common/rexw/rexw.py finish <label> --keep` first. It leaves the block and recorder open. If blocked, answer as in step 2. Otherwise run `~/.shared-llm/generated/extensions/common/rexw/rexw.py finish <label>` to validate, compare the diff and tear down. Report any late question or cleanup error. Plain `finish` attempts teardown even on failure.
+5. **Finish.** For a live worker, run `~/.shared-llm/generated/extensions/common/rexw/rexw.py finish <label> --keep` first. It leaves the block and recorder open. If clear, run `~/.shared-llm/generated/extensions/common/rexw/rexw.py finish <label>` to validate, compare the diff and close. Check `state` on both calls. `blocked` leaves the worker open even without `--keep`. Answer as in step 2. On `unknown`, report `error`, send no input and do not claim success. Plain `finish` still attempts cleanup. Check `closed`.
 
 ## Read the result
 

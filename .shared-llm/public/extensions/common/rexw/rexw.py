@@ -43,12 +43,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-AGENT_COMMANDS: dict[str, list[str]] = {
-    "claude": ["claude"],
-    "codex": ["codex"],
-    "pi": ["pi"],
-    "cursor": ["cursor-agent"],
-}
+AGENT_COMMANDS = dict(claude="claude", codex="codex", pi="pi", cursor="cursor-agent")
 # Cursor CLI has no evidence of program status (OSC 7501) support.
 STATUSLESS_AGENTS = frozenset({"cursor"})
 RESULT_STATUSES = ("done", "waiting_on_input", "not_finished")
@@ -148,8 +143,20 @@ def load_worker(label: str) -> Worker:
 def recover_block(worker: Worker) -> None:
     # rex run writes its reply directly here, even if submit dies mid-command.
     receipt = worker_dir(worker.label) / "run.json"
-    if not worker.block_id and receipt.is_file() and receipt.stat().st_size:
+    if worker.block_id:
+        return
+    if receipt.is_file() and receipt.stat().st_size:
         worker.block_id = created_block(receipt.read_text())
+        return
+    # The server can create the block before the run client writes its reply.
+    for _, _, payload in session_events(worker.label):
+        if payload.get("session_id") != worker.session:
+            continue
+        event = payload.get("event") or {}
+        block = event.get("payload") or {}
+        if event.get("type") == "block_created" and block.get("label") == worker.label:
+            worker.block_id = block["block_id"]
+            return
 
 
 def save_worker(worker: Worker) -> None:
@@ -256,15 +263,13 @@ def find_key(value: Any, key: str) -> Any:
     if isinstance(value, dict):
         if key in value:
             return value[key]
-        for item in value.values():
-            found = find_key(item, key)
-            if found is not None:
-                return found
-    elif isinstance(value, list):
-        for item in value:
-            found = find_key(item, key)
-            if found is not None:
-                return found
+        value = value.values()
+    elif not isinstance(value, list):
+        return None
+    for item in value:
+        found = find_key(item, key)
+        if found is not None:
+            return found
     return None
 
 
@@ -323,22 +328,11 @@ def record(session: str, out: Path) -> int:
     return proc.wait()
 
 
-def recorder_command(session: str, label: str) -> list[str]:
-    return [
-        sys.executable,
-        str(Path(__file__).resolve()),
-        "_record",
-        "--session",
-        session,
-        "--out",
-        str(events_path(label)),
-    ]
-
-
 def start_recorder(session: str, label: str) -> subprocess.Popen[bytes]:
+    command = [sys.executable, str(Path(__file__).resolve()), "_record"]
     with (worker_dir(label) / "recorder.log").open("a") as log:
         return subprocess.Popen(
-            recorder_command(session, label),
+            [*command, "--session", session, "--out", str(events_path(label))],
             stdout=log,
             stderr=log,
             stdin=subprocess.PIPE,
@@ -439,33 +433,38 @@ def decode_msg(raw: str) -> tuple[str, bool]:
         return raw, True
 
 
-def read_state(label: str, block_id: str, offset: int = 0) -> BlockState:
-    """Fold this block's events from byte `offset` of events.jsonl into one BlockState."""
-    state = BlockState()
+def session_events(
+    label: str, offset: int = 0
+) -> Iterator[tuple[int, float | None, dict[str, Any]]]:
+    """Yield the end offset and timestamp of each complete line, plus any session payload."""
     path = events_path(label)
     if not path.is_file():
-        return state
+        return
     with path.open("rb") as handle:
         handle.seek(offset)
-        data = handle.read()
-    # Only complete lines count: a line still being written is read next time.
-    complete = data[: data.rfind(b"\n") + 1]
-    state.offset = offset + len(complete)
-    for number, raw_line in enumerate(complete.splitlines(), 1):
-        try:
-            stamped = json.loads(raw_line)
-        except json.JSONDecodeError as error:
-            raise RexwError(
-                f"{path} line {number} after byte {offset} is corrupt: {error}"
-            ) from None
-        apply_event(state, block_id, stamped.get("at"), stamped.get("event"))
+        for number, line in enumerate(handle, 1):
+            if not line.endswith(b"\n"):
+                break  # still being written
+            try:
+                stamped = json.loads(line)
+            except json.JSONDecodeError as error:
+                raise RexwError(
+                    f"{path} line {number} after byte {offset} is corrupt: {error}"
+                ) from None
+            event = stamped.get("event")
+            session = isinstance(event, dict) and event.get("type") == "session_event"
+            payload = event.get("payload") if session else None
+            yield handle.tell(), stamped.get("at"), payload or {}
+
+
+def read_state(label: str, block_id: str, offset: int = 0) -> BlockState:
+    state = BlockState(offset=offset)
+    for state.offset, at, payload in session_events(label, offset):
+        apply_event(state, block_id, at, payload.get("event") or {})
     return state
 
 
-def apply_event(state: BlockState, block_id: str, at: float | None, event: Any) -> None:
-    if not isinstance(event, dict) or event.get("type") != "session_event":
-        return
-    inner = (event.get("payload") or {}).get("event") or {}
+def apply_event(state: BlockState, block_id: str, at: float | None, inner: Any) -> None:
     payload = inner.get("payload") or {}
     if payload.get("block_id") != block_id:
         return
@@ -865,36 +864,21 @@ def cmd_submit(args: argparse.Namespace) -> dict[str, Any]:
     if (directory / "worker.json").exists() and not load_worker(args.label).finished:
         raise RexwError(f"worker {args.label!r} is already open; choose another label")
     start_head = git_head(cwd)
-    if args.result and Path(args.result).resolve().is_relative_to(
-        state_root().resolve()
-    ):
-        raise RexwError("--result must be outside rexw state")
+    result = (Path(cwd) / directory).resolve() / "result.json"
+    if args.result:
+        result = (Path(cwd) / args.result).resolve()
+        if result.is_relative_to(state_root().resolve()):
+            raise RexwError("--result must be outside rexw state")
     if directory.exists():
         shutil.rmtree(directory)
     directory.mkdir(mode=0o700)
-    result_path = (
-        str(Path(args.result).resolve())
-        if args.result
-        else str(directory / "result.json")
-    )
-    agent_args = list(args.agent_args)
+    if not args.result and not directory.is_absolute():
+        result.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    agent_args = args.agent_args
     if agent_args[:1] == ["--"]:
         agent_args = agent_args[1:]
-
-    run_args = [
-        "run",
-        "-s",
-        session,
-        "--label",
-        args.label,
-        "--split",
-        "below",
-        "--focus=false",
-        "--keep-open",
-        "--json",
-        "-c",
-        cwd,
-    ]
+    run_args = ["run", "-s", session, "--label", args.label, "--split", "below"]
+    run_args += ["--focus=false", "--keep-open", "--json", "-c", cwd]
     if anchor:
         run_args += ["-b", anchor]
     worker = Worker(
@@ -903,7 +887,7 @@ def cmd_submit(args: argparse.Namespace) -> dict[str, Any]:
         block_id="",
         agent=args.agent,
         cwd=cwd,
-        result_path=result_path,
+        result_path=str(result),
         recorder_pid=0,
         created_at=time.time(),
         start_head=start_head,
@@ -919,21 +903,17 @@ def cmd_submit(args: argparse.Namespace) -> dict[str, Any]:
         gate.write(b"1")
     await_subscription(recorder, session, args.label)
     require_stream(worker)
-    created = rex(
-        *run_args,
-        "--",
-        *AGENT_COMMANDS[args.agent],
-        *agent_args,
-        launch=(directory / "run.json", args.lock_fd),
-    )
+    run_args += ["--", AGENT_COMMANDS[args.agent], *agent_args]
+    created = rex(*run_args, launch=(directory / "run.json", args.lock_fd))
     worker.block_id = created_block(created)
     save_worker(worker)
     ready = wait_ready(worker, args.ready_timeout, args.settle, args.poll)
-    state = read_state(worker.label, worker.block_id)
-    if interrupted := state.interruption():
-        raise RexwError(f"{interrupted}; prompt NOT sent")
+    state = startup_state(worker)
+    settled = worker.agent in STATUSLESS_AGENTS and state.state is None
+    if state.state != "idle" and not settled:
+        raise RexwError(f"{worker.agent} not ready ({state.state}); prompt NOT sent")
     worker.last_send_offset = state.offset
-    send_text(worker, prompt.rstrip("\n") + result_instructions(result_path))
+    send_text(worker, prompt.rstrip("\n") + result_instructions(worker.result_path))
     worker.prompt_sent = True
     worker.last_cpu = tree_facts(block_pid(worker))
     worker.last_check_at = time.time()
@@ -942,11 +922,20 @@ def cmd_submit(args: argparse.Namespace) -> dict[str, Any]:
         "label": worker.label,
         "session": session,
         "block_id": worker.block_id,
-        "result_path": result_path,
+        "result_path": worker.result_path,
         "ready": ready,
         "prompt_sent": True,
         "state_dir": str(directory),
     }
+
+
+def startup_state(worker: Worker) -> BlockState:
+    state = read_state(worker.label, worker.block_id)
+    if interrupted := state.interruption():
+        raise RexwError(f"{interrupted}; prompt NOT sent")
+    if state.state == "error":
+        raise RexwError(f"{worker.agent} startup error: {state.msg}; prompt NOT sent")
+    return state
 
 
 def wait_ready(worker: Worker, timeout: float, settle: float, poll: float) -> str:
@@ -957,18 +946,9 @@ def wait_ready(worker: Worker, timeout: float, settle: float, poll: float) -> st
     deadline = time.time() + timeout
     while True:
         require_stream(worker)
-        state = read_state(worker.label, worker.block_id)
-        if state.exited or state.closed:
-            raise RexwError(
-                f"{worker.agent} exited before it reported ready (exit {state.exit_code})"
-            )
+        state = startup_state(worker)
         if state.state == "idle":
             return state.state
-        if state.state == "blocked":
-            raise RexwError(
-                f"{worker.agent} is blocked at startup ({state.kind}: {state.msg}); "
-                "prompt NOT sent"
-            )
         if time.time() >= deadline:
             raise RexwError(
                 f"{worker.agent} did not report ready within {timeout}s; prompt NOT sent"
@@ -1069,19 +1049,27 @@ def cmd_finish(args: argparse.Namespace) -> dict[str, Any]:
     with report_errors(out):
         recover_block(worker)
         out["closed"] |= not worker.block_id
-    state = BlockState()
     target = ("-s", worker.session, "-b", worker.block_id)
+
+    def invalidate(reason: str) -> None:
+        out.update(result_valid=False, result=None, result_errors=[reason])
+
+    def observe() -> BlockState:
+        state = read_state(worker.label, worker.block_id, worker.last_send_offset)
+        out["closed"] |= state.closed
+        if state.blocked_seen and worker.closeout_token:
+            invalidate("blocked after closeout; need a new question")
+        return state
+
+    state = BlockState()
     try:
         with report_errors(out):
-            state = read_state(worker.label, worker.block_id, worker.last_send_offset)
-            out["closed"] |= state.closed
-            out.update(state.interruption())
-            result, errors = validate_result(worker)
-            if state.blocked_seen and worker.closeout_token:
-                result, errors = None, ["blocked after closeout; need a new question"]
-            out.update(
-                result_valid=result is not None, result=result, result_errors=errors
-            )
+            state = observe()
+            if not out["result_errors"]:
+                result, errors = validate_result(worker)
+                out.update(
+                    result_valid=result is not None, result=result, result_errors=errors
+                )
         with report_errors(out):
             out["diff"] = diff_report(worker, out["result"])
         if worker.block_id and not out["result_valid"] and not out["closed"]:
@@ -1090,9 +1078,20 @@ def cmd_finish(args: argparse.Namespace) -> dict[str, Any]:
                 screen.write_text(rex("capture", *target, "--trim"))
                 out["screen_capture"] = str(screen)
     finally:
-        if not args.keep and not worker.finished:
+        # Git and screen capture can take long enough for a new question to arrive.
+        with report_errors(out):
+            state = observe()
+            if worker.block_id and not worker.finished:
+                try:
+                    require_stream(worker)
+                except RexwError as error:
+                    out["state"] = "unknown"
+                    invalidate(str(error))
+                    raise
+            out.update(state.interruption())
+        if not args.keep and not worker.finished and out.get("state") != "blocked":
             if worker.block_id and not out["closed"]:
-                if not state.exited:
+                if not state.exited and out.get("state") != "unknown":
                     with report_errors(out):
                         rex("send-key", *target, "ctrl+c")
                 with report_errors(out):
@@ -1106,22 +1105,12 @@ def cmd_finish(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def cmd_ls(_args: argparse.Namespace) -> dict[str, Any]:
-    root = state_root()
+    fields = ("label", "agent", "session", "cwd", "finished", "prompt_sent", "block_id")
     workers = []
-    for path in sorted(root.glob("*/worker.json")) if root.is_dir() else []:
+    for path in sorted(state_root().glob("*/worker.json")):
         worker = load_worker(path.parent.name)
         recover_block(worker)
-        workers.append(
-            {
-                "label": worker.label,
-                "agent": worker.agent,
-                "session": worker.session,
-                "cwd": worker.cwd,
-                "finished": worker.finished,
-                "prompt_sent": worker.prompt_sent,
-                "block_id": worker.block_id,
-            }
-        )
+        workers.append({name: getattr(worker, name) for name in fields})
     return {"workers": workers}
 
 

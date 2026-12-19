@@ -18,11 +18,11 @@ Commands return one JSON object. Runtime errors include `error` and exit 1. Argu
 
 | Step | Command | What it does |
 | --- | --- | --- |
-| 1 | `~/.shared-llm/generated/extensions/common/rexw/rexw.py submit --label L --agent A --cwd DIR --prompt-file F [--result PATH] [--session S] -- <agent args>` | Confirms event delivery, then opens a block below the caller or the selected session's focused block. Waits for `idle` (a settle delay for Cursor), then sends the task and result instructions. |
+| 1 | `~/.shared-llm/generated/extensions/common/rexw/rexw.py submit --label L --agent A --cwd DIR --prompt-file F [--result PATH] [--session S] -- <agent args>` | Confirms event delivery, then opens a block below the caller or the selected session's focused block. Waits for `idle` (a settle delay for Cursor without status). Checks again before sending the task and result instructions. On `error` or `blocked`, reports the problem without sending. |
 | 2 | `~/.shared-llm/generated/extensions/common/rexw/rexw.py wait L [--timeout 480]` | On `idle`, `done`, `quiet` or `working` with `timed_out: true`, run `check`. On `error`, inspect the screen first, then `check`. Answer `blocked` once. On `exited`, run `finish`. Clearing a status does not end the wait. |
 | 3 | `~/.shared-llm/generated/extensions/common/rexw/rexw.py check L` | Reads process facts (CPU, child processes, file changes) and returns `active`, `quiet`, `blocked` or `exited`. |
 | 4 | `~/.shared-llm/generated/extensions/common/rexw/rexw.py closeout L` | Always ask a live, quiet worker, even if a result exists. Check `state` and `wait.state` first. If `blocked`, answer instead of closing. If `exited`, finish. Both can return `refused`. On `answered`, keep the answer even if `wait.timed_out` is true. In that case run `check` and finish once quiet, without asking again. Retry `no_valid_result` only when quiet. Stop asking at `unresponsive` (3 asks). |
-| 5 | `~/.shared-llm/generated/extensions/common/rexw/rexw.py finish L [--keep]` | Validates the result, compares it with the git diff since submit and closes the block and recorder. `--keep` only validates and reports. The worker stays unfinished and recording until you run `finish` without `--keep`. |
+| 5 | `~/.shared-llm/generated/extensions/common/rexw/rexw.py finish L [--keep]` | Validates the result, compares it with the git diff since submit and closes the block and recorder. `--keep` only validates and reports. Both forms recheck for a question before returning or closing. On `blocked`, the block and recorder stay open. |
 
 `~/.shared-llm/generated/extensions/common/rexw/rexw.py ls` lists workers across sessions. Never close a label because `submit` failed. Match the session ID, block ID and worktree to your assignment before resuming or closing. If unsure, ask the owner. `prompt_sent: false` means delivery is unconfirmed. Use `finish` only for cleanup, not `wait` or `closeout`. If you already asked for closeout before losing context, recover the answer with `~/.shared-llm/generated/extensions/common/rexw/rexw.py finish L --keep` and check activity before closing. Do not invalidate a valid answer by asking again.
 
@@ -45,7 +45,7 @@ printf 'Fix the off-by-one in src/parser.py and add a test.\n' > /tmp/task.md
 ~/.shared-llm/generated/extensions/common/rexw/rexw.py finish fix-parser         # report and close
 ```
 
-If `wait`, `check` or `closeout` reports `blocked`, read `blocked_msg`. Check `blocked_at` and inspect `rex capture -s <session> -b <block_id> --trim` if the message is missing or repeated. Identical text can belong to a new question. Answer only a confirmed pending request:
+If `wait`, `check`, `closeout` or `finish` reports `blocked`, read `blocked_msg`. Check `blocked_at` and inspect `rex capture -s <session> -b <block_id> --trim` if the message is missing or repeated. Identical text can belong to a new question. Answer only a confirmed pending request:
 
 ```bash
 printf '%s\n' 'yes, use the existing fixture' | rex send -s <session> -b <block_id> --submit
@@ -57,7 +57,7 @@ After a block during closeout, confirm the worker moved on and ask again once qu
 
 The worker writes one JSON object with exactly seven fields: `status` (`done`, `waiting_on_input` or `not_finished`), `what_was_done`, `what_was_changed` (file paths or commit SHAs), `issues_hit`, `what_was_not_done`, `how_it_was_checked` and `closeout_token`. The five lists contain strings. The worker must rewrite the file with the random token from the latest question. No token means no valid answer, even on exit. Each question reserves one of three attempts before sending. An interrupted send can consume an attempt.
 
-Use the default path or give each worker a private `--result` path outside the `rexw` state tree. Check `changed_but_unclaimed` and `claimed_but_unchanged`. `diff.preexisting` lists paths already dirty at submit. Do not credit those changes without separate evidence. Review all of `diff.changed`, including claimed untracked files. Read those directly because `git diff` omits them. Merge claims use the first parent. Without a starting commit, `finish` reports no diff comparison.
+Use the default path or give each worker a private `--result` path outside the `rexw` state tree. `submit` resolves relative paths against the worker's `--cwd`. It sends and saves the same absolute `result_path`. Check `changed_but_unclaimed` and `claimed_but_unchanged`. `diff.preexisting` lists paths already dirty at submit. Do not credit those changes without separate evidence. Review all of `diff.changed`, including claimed untracked files. Read those directly because `git diff` omits them. Merge claims use the first parent. Without a starting commit, `finish` reports no diff comparison.
 
 ## State directory
 
@@ -76,7 +76,7 @@ The state root and worker directories are owner-only. Plain `finish` attempts to
 
 ## Known limits
 
-- Rex cannot read status on demand or replay missed events. Before `rex run`, `submit` uses read-only `rex api call -s SESSION session.view` calls to trigger client attachment events. It waits for the recorder to see a session event. If the recorder or stream dies, `wait`, `check` and `closeout` report unknown state. Stop sending input. Use `finish` to clean up only your own worker.
+- Rex cannot read status on demand or replay missed events. Before `rex run`, `submit` uses read-only `rex api call -s SESSION session.view` calls to trigger client attachment events. It waits for the recorder to see a session event. If the recorder or stream dies, `wait`, `check`, `closeout` and `finish` report an error. Both forms of `finish` return `state: unknown` and `result_valid: false`. Stop sending input. Plain `finish` still attempts to close the block. Use it only for your own worker.
 - Rex has no heartbeat. A hung worker stays `working`. Run `check` after a timeout. At the task deadline or after three consecutive active checks without task progress, stop and ask the human. A file watcher can keep a worker looking active. Both `wait` and `closeout` accept positive timeouts up to 480 seconds. A 530-second command limit also covers process checks and file scans.
 - `idle` does not mean finished. `closeout` exists for this.
 - Cursor CLI does not report status; `wait` and `check` fall back to process facts.
