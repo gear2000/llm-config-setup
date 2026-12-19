@@ -89,6 +89,9 @@ FAKE_REX = textwrap.dedent(
     if argv[:1] == ["send"]:
         if "--submit" in argv:
             sys.exit("Error: unknown flag: --submit")
+        if " _turn " in stdin:
+            import shlex, subprocess
+            sys.exit(subprocess.run(shlex.split(stdin), capture_output=True).returncode not in (0, 1, 124, 137))
         assert stdin.startswith("\\x1b[200~") and stdin.endswith("\\x1b[201~")
         if "closeout_token: " in stdin and "on_paste" in scenario:
             emit(scenario["on_paste"])
@@ -281,6 +284,8 @@ class Harness:
     ) -> dict[str, Any]:
         code, out = self.run(
             "submit",
+            "--mode",
+            "interactive",
             "--label",
             "w1",
             "--agent",
@@ -321,6 +326,8 @@ class Harness:
     def submit_args(self) -> list[str]:
         return [
             "submit",
+            "--mode",
+            "interactive",
             "--label",
             "w1",
             "--agent",
@@ -369,6 +376,269 @@ def h(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Harness]:
     harness = Harness(tmp_path, monkeypatch)
     yield harness
     harness.cleanup()
+
+
+# --- headless turns --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "agent,events",
+    [
+        (
+            "claude",
+            [
+                {"type": "system", "subtype": "init", "session_id": "abc"},
+                {
+                    "type": "result",
+                    "session_id": "abc",
+                    "is_error": False,
+                    "subtype": "success",
+                    "result": "done",
+                    "stop_reason": "end_turn",
+                },
+            ],
+        ),
+        (
+            "codex",
+            [
+                {"type": "thread.started", "thread_id": "abc"},
+                {"type": "turn.started"},
+                {"type": "turn.completed", "usage": {"input_tokens": 123}},
+            ],
+        ),
+        (
+            "pi",
+            [
+                {"type": "session", "version": 3, "id": "abc"},
+                {
+                    "type": "message_end",
+                    "message": {
+                        "role": "user",
+                        "content": [{"type": "text", "text": "private task"}],
+                    },
+                },
+                {
+                    "type": "turn_end",
+                    "message": {
+                        "role": "assistant",
+                        "stopReason": "stop",
+                        "content": [{"type": "text", "text": "done"}],
+                    },
+                },
+                {
+                    "type": "agent_end",
+                    "messages": [{"role": "user", "content": "private task"}],
+                },
+                {"type": "agent_settled", "aborted": False},
+            ],
+        ),
+    ],
+)
+def test_headless_turns(
+    h: Harness,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    agent: str,
+    events: list[dict[str, Any]],
+) -> None:
+    h.scenario(on_run=[status("working")])
+    h.prompt.write_text("private task")
+    for var in ("PI_CODING_AGENT_SESSION_DIR", "CLAUDE_CONFIG_DIR", "CODEX_HOME"):
+        monkeypatch.setenv(var, str(h.tmp))
+    script = h.bindir / agent
+    script.write_text(f"""#!{sys.executable}
+import json, re, sys
+from pathlib import Path
+assert Path.cwd() == Path({str(h.repo)!r})
+text = sys.stdin.read()
+assert "private task" not in str(sys.argv)
+with open({str(h.tmp / "cli")!r}, "a") as log:
+    print(json.dumps(sys.argv), file=log)
+for event in {events!r}:
+    print(json.dumps(event))
+result = {GOOD_RESULT!r}
+result["closeout_token"] = re.search(r'"closeout_token": "([a-f0-9]+)"', text)[1]
+Path({str(h.result)!r}).write_text(json.dumps(result))
+""")
+    script.chmod(0o755)
+    code, submitted = h.run(
+        "submit",
+        "--label",
+        "w1",
+        "--agent",
+        agent,
+        "--cwd",
+        str(h.repo),
+        "--prompt-file",
+        str(h.prompt),
+        "--result",
+        str(h.result),
+        capsys=capsys,
+    )
+    assert code == 0 and submitted["mode"] == "headless"
+    assert "private task" not in str(h.calls()) + Path(submitted["log"]).read_text()
+    first = rexw.load_worker("w1")
+    assert first.exit_code == 0 and first.session_id == "abc"
+    assert h.run("wait", "w1", capsys=capsys)[1]["state"] == "done"
+    assert h.run("closeout", "w1", capsys=capsys)[1]["closeout_count"] == 0
+    follow = ("continue", "w1", "--prompt-file", str(h.prompt))
+    assert h.run(*follow, capsys=capsys)[0] == 1  # ID arrived before history
+    if agent == "pi":
+        history = Path(first.session_file)
+        history.write_text('{"type":"session","id":"def"}\n{"type":"message"}\n')
+        assert h.run(*follow, capsys=capsys)[0] == 1
+        header = {"type": "session", "id": "abc"}
+        resume = ["--session", first.session_file]
+    elif agent == "codex":
+        history = h.tmp / "sessions/2026/01/01/rollout-abc.jsonl"
+        header = {"type": "session_meta", "payload": {"id": "abc"}}
+        resume = ["resume", "abc"]
+    else:
+        history = h.tmp / "projects/project/abc.jsonl"
+        header = {"type": "session-owner", "sessionId": "abc"}
+        resume = ["--resume", "abc"]
+    history.parent.mkdir(parents=True, exist_ok=True)
+    history.write_text(json.dumps(header) + "\n")
+    assert h.run(*follow, capsys=capsys)[0] == 1
+    entry = {"pi": "message", "codex": "response_item", "claude": "user"}[agent]
+    with history.open("a") as stream:
+        print(json.dumps({"type": entry}), file=stream)
+    assert h.run(*follow, capsys=capsys)[1]["block_id"] == BLOCK
+    second = rexw.load_worker("w1")
+    assert second.turn == 2 and second.closeout_token != first.closeout_token
+    h.result.write_text(
+        json.dumps({**GOOD_RESULT, "closeout_token": first.closeout_token})
+    )
+    assert h.run("check", "w1", capsys=capsys)[1]["state"] == "needs_result"
+    assert h.run("closeout", "w1", capsys=capsys)[1]["closeout"] == "answered"
+    assert rexw.load_worker("w1").closeout_token == second.closeout_token
+    calls = [json.loads(line) for line in (h.tmp / "cli").read_text().splitlines()]
+    assert len(calls) == 3 and calls[1] == calls[2]
+    index = calls[1].index(resume[0])
+    assert calls[1][index : index + 2] == resume
+    assert not any(
+        "program_status" in c["argv"] or "events" in c["argv"] for c in h.calls()
+    )
+    assert h.run("finish", "w1", capsys=capsys)[1]["closed"]
+
+
+def test_no_send_during_pending_turn(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    h.scenario(on_run=[status("idle")])
+    h.feed(status("idle"))
+    worker = rexw.Worker(
+        "w1",
+        SESSION,
+        BLOCK,
+        "pi",
+        str(h.repo),
+        str(h.result),
+        0,
+        0,
+        None,
+        mode="headless",
+        turn=1,
+    )
+    rexw.worker_dir("w1").mkdir(parents=True)
+    rexw.save_worker(worker)
+    wait = h.run("wait", "w1", "--timeout", "0.01", capsys=capsys)[1]
+    assert wait["state"] == "working" and wait["timed_out"]
+    assert (
+        h.run("continue", "w1", "--prompt-file", str(h.prompt), capsys=capsys)[0] == 1
+    )
+    assert h.run("closeout", "w1", capsys=capsys)[1]["closeout"] == "refused"
+    assert not h.run("finish", "w1", capsys=capsys)[1]["closed"]
+    assert not h.sends()
+
+
+def test_notification_or_child_is_not_root_result() -> None:
+    events = rexw.TurnEvents(session_id="abc")
+    event = dict(
+        type="result", session_id="abc", is_error=False, subtype="success", result="ok"
+    )
+    for changes in (
+        {"result": ""},
+        {"parent_tool_use_id": "child"},
+        {"session_id": "other"},
+    ):
+        events.consume("claude", {**event, **changes})
+        assert not events.final
+    events.consume("claude", event)
+    assert events.final
+
+
+@pytest.mark.parametrize(
+    "agent,event",
+    [
+        (
+            "claude",
+            {
+                "type": "result",
+                "session_id": "abc",
+                "subtype": "success",
+                "is_error": True,
+                "result": "bad model",
+            },
+        ),
+        ("codex", {"type": "turn.failed", "error": {"message": "bad model"}}),
+        (
+            "pi",
+            {
+                "type": "turn_end",
+                "message": {
+                    "role": "assistant",
+                    "stopReason": "error",
+                    "errorMessage": "bad model",
+                },
+            },
+        ),
+    ],
+)
+def test_error_events(agent: str, event: dict[str, Any]) -> None:
+    events = rexw.TurnEvents(session_id="abc")
+    events.consume(agent, event)
+    assert events.error and "bad model" in events.error and not events.final
+
+
+@pytest.mark.parametrize(
+    "code,error,state",
+    [
+        (124, None, "timed_out"),
+        (137, None, "timed_out"),
+        (1, None, "failed"),
+        (0, "no final", "failed"),
+    ],
+)
+def test_exit_overrides_file(
+    h: Harness, code: int, error: str | None, state: str
+) -> None:
+    worker = rexw.Worker(
+        "w1",
+        SESSION,
+        BLOCK,
+        "pi",
+        str(h.repo),
+        str(h.result),
+        0,
+        0,
+        None,
+        mode="headless",
+        turn=1,
+        exit_code=code,
+        turn_error=error,
+        closeout_token="ok",
+    )
+    h.result.write_text(json.dumps({**GOOD_RESULT, "closeout_token": "ok"}))
+    log = rexw.turn_log(worker)
+    log.parent.mkdir(parents=True)
+    log.write_text("diagnostic")
+    facts = rexw.turn_facts(worker)
+    assert (
+        facts["state"] == state
+        and facts["exit_code"] == code
+        and facts["tail"] == "diagnostic"
+    )
 
 
 # --- rex presence ----------------------------------------------------------------
@@ -462,6 +732,8 @@ def test_submit_never_sends_prompt_without_ready(
     # Act
     code, out = h.run(
         "submit",
+        "--mode",
+        "interactive",
         "--label",
         "w1",
         "--agent",

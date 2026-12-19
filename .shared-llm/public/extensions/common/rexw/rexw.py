@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """rexw: run one sub-agent worker in a Rex block and get a trustworthy result back.
 
-The main agent drives five steps, one subcommand each:
-
-    submit -> wait -> check -> closeout -> finish
+Headless: submit -> wait -> [continue or closeout -> wait] -> finish.
+Interactive: submit -> wait -> check -> closeout -> finish.
 
 Commands print one JSON object. Argument errors print usage to stderr.
 
-Rex facts this module relies on (Rex CLI and events reference):
+Interactive Rex facts (Rex CLI and events reference):
 - `rex block call program_status` shows current records, not whether a question
   came after a result or idle came after a send. `submit` records session events
   before creating the block. Rex does not replay missed events.
@@ -25,11 +24,13 @@ import math
 import os
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import subprocess
 import sys
 import time
+from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
@@ -96,6 +97,14 @@ class Worker:
     preexisting: list[str] = field(default_factory=list)
     finished: bool = False
     agent_args: list[str] = field(default_factory=list)
+    mode: str = "interactive"  # workers created before headless support
+    limit: int = 1800
+    turn: int = 0
+    turn_pid: int | None = None
+    exit_code: int | None = None
+    session_id: str | None = None
+    session_file: str | None = None
+    turn_error: str | None = None
 
 
 # --- state files -----------------------------------------------------------------
@@ -368,6 +377,8 @@ def read_state(worker: Worker) -> BlockState:
         process = json.loads(rex("block", "call", "process", *target))
         if last := process.get("last_exit"):
             return BlockState(exited=True, exit_code=last["exit_code"])
+        if worker.mode == "headless":
+            return BlockState(pid=process["child"]["pid"])
         records = json.loads(rex("block", "call", "program_status", *target))["records"]
     except TargetMissing:
         return BlockState(closed=True)  # saved full IDs, not ambiguous labels
@@ -576,17 +587,22 @@ def send_text(worker: Worker, text: str) -> None:
 # --- result file -----------------------------------------------------------------
 
 
-def result_instructions(result_path: str) -> str:
+def result_instructions(result_path: str, token: str = "") -> str:
     shape: dict[str, Any] = {
         "status": "done | waiting_on_input | not_finished",
-        "closeout_token": "",
+        "closeout_token": token,
     }
+    token_rule = (
+        "Use the exact closeout_token below for this turn. Write the file last, then say which status.\n"
+        if token
+        else 'Use "" for closeout_token until I send a closeout question. Then copy its token exactly.\n'
+    )
     shape.update({name: ["..."] for name in RESULT_LIST_FIELDS})
     return (
         "\n\n---\nWhen you stop, ALWAYS write a JSON result file to this exact path:\n"
         f"{result_path}\n"
         "Do not commit the result file. Rewrite it for EVERY closeout question.\n"
-        'Use "" for closeout_token until I send a closeout question. Then copy its token exactly.\n'
+        f"{token_rule}"
         "Use one JSON object with exactly these seven fields:\n"
         f"{json.dumps(shape, indent=2)}\n"
         "- status: one of done, waiting_on_input, not_finished\n"
@@ -609,13 +625,14 @@ def validate_result(
     path = Path(worker.result_path)
     if not path.is_file():
         return None, ["missing"]
-    if not stream_alive(worker) and not worker.finished:
-        return None, ["recorder disconnected; need a fresh answer"]
-    written = path.stat().st_mtime
-    if state.state == "blocked" or any(
-        at > written and status == "blocked" for at, status in reports(worker)
-    ):
-        return None, ["blocked after result; need a fresh answer"]
+    if worker.mode == "interactive":
+        if not stream_alive(worker) and not worker.finished:
+            return None, ["recorder disconnected; need a fresh answer"]
+        written = path.stat().st_mtime
+        if state.state == "blocked" or any(
+            at > written and status == "blocked" for at, status in reports(worker)
+        ):
+            return None, ["blocked after result; need a fresh answer"]
     try:
         data = json.loads(
             path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields
@@ -736,6 +753,375 @@ def diff_report(worker: Worker, result: dict[str, Any] | None) -> dict[str, Any]
     return report
 
 
+# --- one process per headless turn ------------------------------------------------
+
+
+def turn_limit(value: str) -> int:
+    seconds = int(value)
+    if seconds <= 0:
+        raise argparse.ArgumentTypeError("limit must be positive")
+    return seconds
+
+
+def check_options(worker: Worker) -> None:
+    # Keep the prompt, session, tools, output protocol and permissions under rexw control.
+    allowed = {
+        "claude": {"--model", "--effort"},
+        "codex": {"--model", "-m"},
+        "pi": {"--model", "--provider", "--thinking"},
+    }[worker.agent]
+    args = iter(worker.agent_args)
+    for name in args:
+        value = next(args, "")
+        if (
+            worker.agent == "codex"
+            and name == "-c"
+            and re.fullmatch(r'model_reasoning_effort="?[a-z]+"?', value)
+        ):
+            continue
+        if name not in allowed or not value or value.startswith("-"):
+            raise RexwError(
+                f"unsupported headless option {name!r}; pass only model and effort options"
+            )
+
+
+def turn_command(worker: Worker) -> list[str]:
+    args = worker.agent_args
+    sid = worker.session_id
+    if worker.agent == "claude":
+        command = [
+            "claude",
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--permission-mode",
+            "dontAsk",
+            "--permission-prompts",
+            "none",
+            "--allowedTools",
+            "Edit(./**)",
+            "Write(./**)",
+            "Bash(python3 -m pytest *)",
+            "Bash(pytest *)",
+            "Bash(just test)",
+            "Bash(npm test *)",
+            "Bash(sleep *)",
+            *args,
+            *(["--resume", sid] if sid else []),
+        ]
+    elif worker.agent == "codex":
+        # --approve-for-me selects workspace-write with a reviewer for approval requests.
+        command = [
+            "codex",
+            "exec",
+            "--json",
+            "--approve-for-me",
+            *args,
+            *(["resume", sid] if sid else []),
+            "-",
+        ]
+    else:
+        if not worker.session_file:
+            home = Path(os.getenv("PI_CODING_AGENT_DIR", Path.home() / ".pi/agent"))
+            sessions = (
+                Path(os.getenv("PI_CODING_AGENT_SESSION_DIR", home / "sessions"))
+                / "rexw"
+            )
+            sessions.mkdir(mode=0o700, parents=True, exist_ok=True)
+            worker.session_file = str(
+                sessions.resolve() / f"{secrets.token_hex(16)}.jsonl"
+            )
+        command = [
+            "pi",
+            "-p",
+            "--mode",
+            "json",
+            "--no-extensions",
+            "--no-mcp",
+            "--no-approve",
+            "--session",
+            worker.session_file,
+            *args,
+        ]
+    return ["timeout", "--signal=TERM", "--kill-after=10s", str(worker.limit), *command]
+
+
+def verify_session(worker: Worker) -> None:
+    sid = worker.session_id
+    if not sid or not re.fullmatch(r"[0-9a-fA-F-]+", sid):
+        raise RexwError("no saved session ID; prompt NOT sent")
+    if worker.agent == "pi":
+        paths = [Path(worker.session_file or "")]
+    elif worker.agent == "claude":
+        home = Path(os.getenv("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
+        paths = (home / "projects").glob(f"*/{sid}.jsonl")
+    else:
+        home = Path(os.getenv("CODEX_HOME", Path.home() / ".codex"))
+        paths = (home / "sessions").glob(f"*/*/*/*-{sid}.jsonl")
+    for path in paths:
+        if not path.is_file() or not path.stat().st_size:
+            continue
+        with path.open() as stream:
+            first = json.loads(next(stream))
+            if worker.agent == "pi" and (
+                first.get("type") != "session" or first.get("id") != sid
+            ):
+                break
+            if worker.agent == "codex" and first.get("payload", {}).get("id") != sid:
+                break
+            if any(
+                json.loads(line).get("type") in ("user", "message", "response_item")
+                for line in stream
+            ):
+                return
+    raise RexwError(
+        f"missing or mismatched {worker.agent} history for {sid}; prompt NOT sent"
+    )
+
+
+@dataclass
+class TurnEvents:
+    session_id: str | None = None
+    final: bool = False
+    error: str | None = None
+    stopped: bool = False
+
+    def consume(self, agent: str, event: dict[str, Any]) -> str:
+        """Return progress without user messages, system prompts or tool payloads."""
+        kind = event.get("type", "")
+        if kind in ("turn.failed", "error"):
+            self.error = str(event.get("error") or event.get("message") or kind)
+            return self.error
+        if agent == "claude":
+            if kind == "system" and event.get("subtype") == "init":
+                self.session_id = event.get("session_id")
+            if (
+                kind == "result"
+                and not event.get("parent_tool_use_id")
+                and event.get("session_id") == self.session_id
+            ):
+                if event.get("is_error") or event.get("subtype") != "success":
+                    self.error = str(
+                        event.get("result")
+                        or event.get("errors")
+                        or event.get("subtype")
+                    )
+                    return self.error
+                # Empty task-notification results are not the root answer.
+                if str(event.get("result") or "").strip():
+                    self.final = True
+                    return event["result"]
+            if kind == "assistant":
+                return " ".join(
+                    part["name"]
+                    for part in event["message"]["content"]
+                    if part["type"] == "tool_use"
+                )
+        elif agent == "codex":
+            if kind == "thread.started":
+                self.session_id = event.get("thread_id")
+            if kind == "turn.completed":
+                self.final = True
+            if kind.startswith("item."):
+                item = event["item"]
+                return (
+                    item.get("text")
+                    or f"{kind} {item['type']} {item.get('status', '')}"
+                )
+        else:
+            if kind == "session":
+                self.session_id = event.get("id")
+            if kind == "turn_end":
+                message = event["message"]
+                self.stopped = (
+                    message.get("role") == "assistant"
+                    and message.get("stopReason") == "stop"
+                )
+                if message.get("stopReason") in ("error", "aborted"):
+                    self.error = message.get("errorMessage") or message["stopReason"]
+                    return self.error
+                if self.stopped:
+                    return " ".join(
+                        p["text"] for p in message["content"] if p["type"] == "text"
+                    )
+            if kind == "agent_settled":
+                self.final = self.stopped and not event.get("aborted")
+            if kind.startswith("message_"):
+                return ""
+        return kind
+
+
+def turn_log(worker: Worker) -> Path:
+    return worker_dir(worker.label) / f"turn-{worker.turn}.log"
+
+
+def run_turn(worker: Worker) -> int:
+    """Inside the block. Only this process writes worker.json until exit."""
+    source = worker_dir(worker.label) / "stdin"
+    events = TurnEvents()
+    with source.open() as prompt, turn_log(worker).open("w", buffering=1) as log:
+        source.unlink()
+        private = [
+            line.strip()
+            for line in prompt
+            if line.strip() and line.strip() not in "{}[],"
+        ]
+        prompt.seek(0)
+        proc = subprocess.Popen(
+            turn_command(worker),
+            cwd=worker.cwd,
+            stdin=prompt,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+        )
+        worker.turn_pid = proc.pid
+        worker.prompt_sent = True
+        save_worker(worker)
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                text = line.strip()  # CLI diagnostics
+            else:
+                text = (
+                    events.consume(worker.agent, event)
+                    if isinstance(event, dict)
+                    else ""
+                )
+            if text:
+                for secret in private:
+                    text = text.replace(secret, "[redacted]")
+                print(text, file=log)
+                print(text, flush=True)
+        code = proc.wait()
+    worker.exit_code = 128 - code if code < 0 else code
+    if (
+        not events.session_id
+        or worker.session_id
+        and worker.session_id != events.session_id
+    ):
+        worker.turn_error = "missing or changed session ID"
+    else:
+        worker.session_id = events.session_id
+        if events.error or not events.final:
+            worker.turn_error = (
+                "agent error" if events.error else "missing successful final event"
+            )
+    save_worker(worker)
+    print(
+        f"turn {worker.turn} exited {worker.exit_code}: {worker.turn_error or 'complete'}"
+    )
+    return worker.exit_code
+
+
+def start_turn(
+    worker: Worker, prompt: str, limit: int | None, *, closeout: bool = False
+) -> dict[str, Any]:
+    directory = worker_dir(worker.label).absolute()
+    if worker.turn:
+        if worker.exit_code is None:
+            raise RexwError("turn still running or delivery uncertain; prompt NOT sent")
+        state = read_state(worker)
+        if state.interruption():
+            raise RexwError("worker block has exited; prompt NOT sent")
+        verify_session(worker)
+    worker.turn += 1
+    worker.limit = limit or worker.limit
+    worker.turn_pid = worker.exit_code = worker.turn_error = None
+    worker.prompt_sent = False
+    worker.closeout_count = worker.closeout_count + 1 if closeout else 0
+    if not closeout:
+        worker.closeout_token = secrets.token_hex(16)
+    if worker.agent == "claude":
+        prompt += "\nUse Write or Edit for files. Run each test command by itself, not combined with other shell commands."
+    if worker.agent == "codex":
+        prompt += (
+            "\nUse apply_patch for the result file. If missing, create it with Add File."
+            " Otherwise use Update File in place, not Delete File."
+            " If the sandbox denies a required command, request built-in approval for that command."
+        )
+    (directory / "stdin").write_text(
+        prompt + result_instructions(worker.result_path, worker.closeout_token),
+        encoding="utf-8",
+    )
+    save_worker(worker)
+    command = shlex.join(
+        [sys.executable, str(Path(__file__).resolve()), "_turn", str(directory)]
+    )
+    rex("send", "-s", worker.session, "-b", worker.block_id, stdin=command + "\n")
+    return dict(
+        label=worker.label,
+        session=worker.session,
+        block_id=worker.block_id,
+        mode=worker.mode,
+        result_path=worker.result_path,
+        state_dir=str(directory),
+        turn=worker.turn,
+        session_id=worker.session_id,
+        log=str(turn_log(worker)),
+        limit=worker.limit,
+        state="working",
+    )
+
+
+def cmd_continue(args: argparse.Namespace) -> dict[str, Any]:
+    worker = load_worker(args.label)
+    if worker.mode != "headless":
+        raise RexwError("continue requires a headless worker")
+    return start_turn(
+        worker, Path(args.prompt_file).read_text(encoding="utf-8"), args.limit
+    )
+
+
+def turn_facts(worker: Worker) -> dict[str, Any]:
+    code = worker.exit_code
+    facts = dict(
+        label=worker.label,
+        turn=worker.turn,
+        session_id=worker.session_id,
+        pid=worker.turn_pid,
+        exit_code=code,
+        log=str(turn_log(worker)),
+        timed_out=False,
+    )
+    if code is None:
+        return {**facts, **(read_state(worker).interruption() or {"state": "working"})}
+    if code or worker.turn_error:
+        expired = code in (124, 137)
+        with turn_log(worker).open() as log:
+            tail = "".join(deque(log, maxlen=5))[-1500:]
+        return {
+            **facts,
+            "state": "timed_out" if expired else "failed",
+            "timed_out": expired,
+            "reason": f"turn exceeded {worker.limit}s"
+            if expired
+            else worker.turn_error or f"exit {code}",
+            "tail": tail,
+        }
+    result, errors = validate_result(worker, BlockState())
+    if not result:
+        return {**facts, "state": "needs_result", "result_errors": errors}
+    return {**facts, "state": "done", "status": result["status"]}
+
+
+def wait_turn(worker: Worker, args: argparse.Namespace) -> dict[str, Any]:
+    deadline = time.monotonic() + min(args.timeout, DEFAULT_WAIT_SECONDS)
+    while True:
+        facts = turn_facts(worker)
+        if facts["state"] != "working":
+            return facts
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return {**facts, "timed_out": True, "next": "wait"}
+        time.sleep(min(args.poll, remaining))
+        worker = load_worker(worker.label)
+
+
 # --- subcommands -----------------------------------------------------------------
 
 
@@ -801,6 +1187,25 @@ def cmd_submit(args: argparse.Namespace) -> dict[str, Any]:
         preexisting=sorted(changed_files(cwd, start_head)) if start_head else [],
         agent_args=agent_args,
     )
+    worker.mode = args.mode or ("interactive" if args.agent == "cursor" else "headless")
+    if worker.mode == "headless":
+        if args.agent == "cursor":
+            raise RexwError("cursor requires --mode interactive")
+        check_options(worker)
+        worker.block_id = created_block(
+            rex(
+                *run_args,
+                "--env",
+                "HISTFILE=/dev/null",
+                "--",
+                "bash",
+                "--noprofile",
+                "--norc",
+                "--noediting",
+                "-i",
+            )
+        )
+        return start_turn(worker, prompt, args.limit)
     subscribe(worker)
     run_args += ["--", AGENT_COMMANDS[args.agent], *agent_args]
     worker.block_id = created_block(rex(*run_args))
@@ -868,6 +1273,8 @@ def wait_ready(worker: Worker, timeout: float, settle: float, poll: float) -> st
 
 def cmd_wait(args: argparse.Namespace) -> dict[str, Any]:
     worker = load_worker(args.label)
+    if worker.mode == "headless":
+        return wait_turn(worker, args)
     return {
         "label": worker.label,
         **wait_settled(worker, args.timeout, args.poll, args.quiet_window),
@@ -876,6 +1283,19 @@ def cmd_wait(args: argparse.Namespace) -> dict[str, Any]:
 
 def cmd_check(args: argparse.Namespace) -> dict[str, Any]:
     worker = load_worker(args.label)
+    if worker.mode == "headless":
+        facts = turn_facts(worker)
+        cpu = (
+            tree_facts(worker.turn_pid)
+            if worker.turn_pid and worker.exit_code is None
+            else {}
+        )
+        return {
+            **facts,
+            "alive": bool(cpu),
+            "cpu_seconds": round(sum(cpu.values()), 3),
+            "descendants": max(0, len(cpu) - 1),
+        }
     return {"label": worker.label, **check_worker(worker)}
 
 
@@ -885,6 +1305,25 @@ def cmd_closeout(args: argparse.Namespace) -> dict[str, Any]:
         "label": worker.label,
         "closeout_count": worker.closeout_count,
     }
+    if worker.mode == "headless":
+        facts = turn_facts(worker)
+        if facts["state"] == "done":
+            return {**out, **facts, "closeout": "answered"}
+        if facts["state"] != "needs_result" or not any(
+            e in ("missing", "missing or stale closeout_token")
+            for e in facts["result_errors"]
+        ):
+            return {**out, **facts, "closeout": "refused"}
+        if worker.closeout_count >= CLOSEOUT_CAP:
+            return {**out, **facts, "closeout": "unresponsive"}
+        start_turn(worker, CLOSEOUT_QUESTION, None, closeout=True)
+        settled = wait_turn(worker, args)
+        return {
+            **settled,
+            "closeout_count": worker.closeout_count,
+            "wait": settled,
+            "closeout": "answered" if settled["state"] == "done" else "no_valid_result",
+        }
     state = live_state(worker)
     if interrupted := state.interruption():
         return {**out, "closeout": "refused", **interrupted}
@@ -966,6 +1405,10 @@ def cmd_finish(args: argparse.Namespace) -> dict[str, Any]:
         out["closed"] |= state.closed
         del out["state"]
         out.update(state.interruption())
+        if worker.mode == "headless":
+            out.update(turn_facts(worker))
+            if out["state"] == "working" and not args.force:
+                return out
         result, errors = validate_result(worker, state)
         out.update(result_valid=result is not None, result=result, result_errors=errors)
     with report_errors(out):
@@ -991,16 +1434,26 @@ def cmd_finish(args: argparse.Namespace) -> dict[str, Any]:
             rex("block", "close", "-s", worker.session, worker.block_id)
             out["closed"] = True
     with report_errors(out):
-        if not stream_alive(worker):
-            worker.closeout_token = None
-        out["recorder_stopped"] = stop_recorder(worker)
+        if worker.mode == "interactive":
+            if not stream_alive(worker):
+                worker.closeout_token = None
+            out["recorder_stopped"] = stop_recorder(worker)
         worker.finished = out["closed"]
         save_worker(worker)
     return out
 
 
 def cmd_ls(_args: argparse.Namespace) -> dict[str, Any]:
-    fields = ("label", "agent", "session", "cwd", "finished", "prompt_sent", "block_id")
+    fields = (
+        "label",
+        "agent",
+        "session",
+        "cwd",
+        "finished",
+        "prompt_sent",
+        "block_id",
+        "mode",
+    )
     workers = []
     for path in sorted(state_root().glob("*/worker.json")):
         worker = load_worker(path.parent.name)
@@ -1035,6 +1488,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--continue", dest="resume", metavar="LABEL", help="resume startup"
     )
     submit.add_argument("--agent", choices=sorted(AGENT_COMMANDS))
+    submit.add_argument(
+        "--mode",
+        choices=("headless", "interactive"),
+        help="default: headless except Cursor",
+    )
+    submit.add_argument(
+        "--limit", type=turn_limit, help="headless turn seconds (default 1800)"
+    )
     submit.add_argument("--cwd")
     submit.add_argument("--prompt-file")
     submit.add_argument("--result")
@@ -1046,6 +1507,15 @@ def build_parser() -> argparse.ArgumentParser:
     submit.add_argument("--poll", type=interval, default=1.0)
     submit.add_argument("agent_args", nargs=argparse.REMAINDER)
     submit.set_defaults(func=cmd_submit)
+
+    follow = sub.add_parser("continue", help="resume the same headless session")
+    follow.add_argument("label")
+    follow.add_argument("--prompt-file", required=True)
+    follow.add_argument("--limit", type=turn_limit, help="new turn limit in seconds")
+    follow.set_defaults(func=cmd_continue)
+
+    turn = sub.add_parser("_turn", help=argparse.SUPPRESS)
+    turn.add_argument("directory", type=Path)
 
     for name, func, text in (
         ("wait", cmd_wait, "wait until the worker is not working"),
@@ -1102,12 +1572,17 @@ def main(argv: list[str] | None = None) -> int:
                 "-S/--server unsupported: rexw needs a local Rex server and /proc"
             )
     args = parser.parse_args(tokens)
+    if args.command == "_turn":
+        os.environ["XDG_STATE_HOME"] = str(args.directory.parent.parent)
+        return run_turn(load_worker(args.directory.name))
     if args.command == "_record":
         return record(args.session, Path(args.out))
 
     if args.command == "submit":
         task = (args.agent, args.cwd, args.prompt_file)
-        if args.resume and any((*task, args.result, args.session, args.agent_args)):
+        if args.resume and any(
+            (*task, args.result, args.session, args.agent_args, args.mode, args.limit)
+        ):
             parser.error("--continue uses the original task and block")
         if not args.resume and not all(task):
             parser.error("--label requires --agent, --cwd and --prompt-file")
