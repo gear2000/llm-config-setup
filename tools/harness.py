@@ -980,24 +980,6 @@ def plan_herdr_config(root: Path) -> LinkPlan:
     return LinkPlan({destination: generated}, [destination.parent])
 
 
-def plan_rexw(kit_shared: Path) -> LinkPlan:
-    """Deploy `rexw` onto PATH the same way herdr-config.toml is deployed: copy the
-    kit source into the durable generated tree, link ~/.local/bin/rexw at the copy.
-    The copy keeps the source's executable bit, so the link runs it directly.
-    ~/.local/bin is the XDG user executable dir (install-herdr.sh uses it too);
-    putting it on PATH is the user's job. Only links this kit owns are pruned
-    there; real files such as an installed herdr binary are never touched."""
-    source = kit_shared / REXW_SOURCE_REL
-    destination = HOME / REXW_HOME_REL
-    generated = generated_root() / REXW_GENERATED_REL
-    if not source.is_file():
-        # The stale generated copy is dropped by the end-of-run commit phase,
-        # after its home link is gone — never before.
-        return LinkPlan({}, [destination.parent])
-    _sync_generated_file(source, generated)
-    return LinkPlan({destination: generated}, [destination.parent])
-
-
 def reconcile(
     plan: LinkPlan,
     family: str,
@@ -2635,11 +2617,9 @@ REXW_HOME_REL = ".local/bin/rexw"
 
 LOCK_PATH_REL = ".shared-llm/.global.lock"
 
-# The ONLY home surfaces this kit deploys into. Everything the manifest may ever
-# delete has to live under one of them — a recorded path outside them is a sign
-# of a hand-edited or corrupted manifest, not of something we deployed.
-# `.local/bin` holds the one deployed executable, `rexw` (see plan_rexw).
-MANAGED_HOME_RELS = (".claude", ".pi", ".agents", ".config/herdr", ".local/bin")
+# Directories managed as a whole. Never walk .local/bin: only the exact rexw
+# link is eligible, and only a valid manifest can establish ownership there.
+MANAGED_HOME_RELS = (".claude", ".pi", ".agents", ".config/herdr")
 
 # The two mutable settings files, the only paths kind "settings" may name.
 SETTINGS_RELS = (".claude/settings.json", ".pi/agent/settings.json")
@@ -3115,7 +3095,11 @@ class HomeManifest:
             return False
         if not _is_canonical_abs(key):
             return False
-        # Deletion targets live only on the home surfaces we deploy into.
+        if key == str(HOME / REXW_HOME_REL):
+            return meta == {
+                "kind": "link",
+                "source": str(generated_root() / REXW_GENERATED_REL),
+            }
         if not any(_is_under(Path(key), root) for root in managed_home_roots()):
             return False
         kind = meta.get("kind")
@@ -3229,6 +3213,11 @@ class HomeManifest:
         delete their sources and leave them dangling — this scan is what makes
         the cleanup safe regardless of how the previous run ended."""
         live: set[Path] = set()
+        # A lost manifest must not strand rexw. Protect its target without
+        # letting reconstruct() adopt a link from the user's PATH.
+        rexw = HOME / REXW_HOME_REL
+        if _link_points_generated(rexw):
+            live.add(Path(_absolute_link_target(rexw)))
         for entry in _managed_home_links():
             if _link_points_generated(entry):
                 live.add(Path(_absolute_link_target(entry)))
@@ -3246,8 +3235,8 @@ class HomeManifest:
                 continue
             dest = Path(dest_str)
             if dest.is_symlink():
-                ours = _link_points_generated(dest) or os.readlink(dest) == meta.get(
-                    "source"
+                ours = os.readlink(dest) == meta["source"] or (
+                    dest != HOME / REXW_HOME_REL and _link_points_generated(dest)
                 )
                 if ours:
                     dest.unlink()
@@ -4290,6 +4279,36 @@ def _migrate_legacy_pi_agents(kit: Path, staged_agents: Path, log: RunLog) -> No
     log.always(f"  legacy ~/.pi/agents: migrated {removed}, removed empty dir")
 
 
+def _install_rexw(
+    source: Path, enabled: bool, manifest: HomeManifest, log: RunLog
+) -> None:
+    """Manage one command, never reconcile its parent directory."""
+    dest = HOME / REXW_HOME_REL
+    generated = generated_root() / REXW_GENERATED_REL
+    target = os.readlink(dest) if dest.is_symlink() else None
+    if target is not None or dest.exists():
+        # Even a link to the expected copy can be the user's. Require both
+        # the validated record and a live target matching that record.
+        prior = manifest.previous.get(str(dest))
+        if not prior or target not in (
+            prior["source"], os.path.relpath(generated, dest.parent)
+        ):
+            log.always(f"  rexw: skipping foreign path {dest}; leaving it untouched")
+            return
+    if not enabled or not source.is_file():
+        return  # finalize retires the recorded link before its generated copy
+
+    _sync_generated_file(source, generated)
+    manifest.mark_generated(generated)
+    if target != str(generated):
+        if target is not None:
+            dest.unlink()  # restore the absolute spelling of a relative link
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.symlink_to(generated)
+        log.always(f"  rexw: linked {dest} -> {generated}")
+    manifest.record_link(dest, generated)
+
+
 def do_home_runtime(
     cfg: dict, log: RunLog, manifest: HomeManifest | None = None
 ) -> None:
@@ -4319,12 +4338,15 @@ def do_home_runtime(
     # cursor shares codex's home surface (~/.agents/skills) — collapse it so the
     # same dir is never reconciled twice under two tokens.
     wanted = list(dict.fromkeys("codex" if h == "cursor" else h for h in wanted))
-    if not wanted:
-        return
     kit = project_root()
     kit_shared = kit / ".shared-llm" / PUBLIC_DIR
-    staging = kit / "examples"
     exclude = cfg.get("exclude", [])
+    rexw = kit_shared / REXW_SOURCE_REL
+    enabled = bool(wanted) and not _is_excluded(rexw, kit_shared, exclude)
+    _install_rexw(rexw, enabled, manifest, log)
+    if not wanted:
+        return
+    staging = kit / "examples"
     log.always(
         f"home-runtime: {', '.join(wanted)}"
         + (f"  (exclude: {', '.join(exclude)})" if exclude else "")
@@ -4408,26 +4430,6 @@ def do_home_runtime(
             f"repointed {herdr_counts['repoint']}, pruned {herdr_counts['prune']}, "
             f"skipped-foreign {herdr_counts['skip-foreign']}"
         )
-
-    # 4. rexw — harness-neutral, so any global harness deploys it (exclude-aware).
-    if _is_excluded(kit_shared / REXW_SOURCE_REL, kit_shared, exclude):
-        rexw_plan = LinkPlan({}, [(HOME / REXW_HOME_REL).parent])
-    else:
-        rexw_plan = plan_rexw(kit_shared)
-    for dst, src in rexw_plan.desired.items():
-        manifest.record_link(dst, src)
-        manifest.mark_generated(src)
-    rexw_counts = reconcile(
-        rexw_plan,
-        repo_family(kit),
-        plan_only=False,
-        force=False,
-        repo_root=kit,
-    )
-    log.always(
-        f"  rexw: created {rexw_counts['create']}, repointed {rexw_counts['repoint']}, "
-        f"pruned {rexw_counts['prune']}, skipped-foreign {rexw_counts['skip-foreign']}"
-    )
 
 
 @contextmanager

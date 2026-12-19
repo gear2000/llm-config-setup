@@ -1031,20 +1031,10 @@ def test_rex_worker_skill_composes_and_links_to_every_harness(tmp_path: Path) ->
     home = tmp_path / "home"
     _patch_home(m, home)
     dest = tmp_path / "dest"
-    _scaffold_dest(dest)
-    kit = TOOLS.parent / ".shared-llm/public"
-    shared = dest / ".shared-llm/public"
-    shutil.copytree(
-        kit / "layers/slash-commands/common/common/rex-worker",
-        shared / "layers/slash-commands/common/common/rex-worker",
-    )
-    recipe = shared / "compose/slash-commands/common/common/rex-worker.yaml"
-    recipe.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(
-        kit / "compose/slash-commands/common/common/rex-worker.yaml", recipe
-    )
+    dest.mkdir()
     cfg = _cfg(m, dest, ["cc", "pi", "codex"])
 
+    m.do_copy(cfg, _quiet(m))
     m.do_compose(cfg, _quiet(m))
     m.do_link(cfg, _quiet(m))
 
@@ -1061,8 +1051,21 @@ def test_rex_worker_skill_composes_and_links_to_every_harness(tmp_path: Path) ->
     assert "rexw ls" in skill and "rex skill setup" in skill
     for fact in ("2.1.295", "rust-v0.163.0", "1.1.0", "dotfiles", "rex capture"):
         assert fact in skill
-    assert (home / ".pi/agent/skills/rex-worker").is_symlink()
-    assert (home / ".agents/skills/rex-worker").is_symlink()
+    for base in (".pi/agent/skills", ".agents/skills"):
+        link = home / base / "rex-worker"
+        assert link.is_symlink() and (link / "SKILL.md").read_text() == skill
+
+
+def test_rex_worker_global_skill_reaches_every_harness(tmp_path: Path) -> None:
+    m = _load()
+    home = tmp_path / "home"
+    _patch_home(m, home)
+    m.do_global_flow({"global": ["cc", "pi", "codex"], "destinations": []}, _quiet(m))
+
+    for base in (".claude/skills", ".pi/agent/skills", ".agents/skills"):
+        link = home / base / "rex-worker"
+        assert link.is_symlink()
+        assert (link / "SKILL.md").read_text().startswith("---\nname: rex-worker\n")
 
 
 def test_repo_pi_front_door_overrides_portable_do_recipe(tmp_path: Path) -> None:

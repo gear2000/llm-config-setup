@@ -1826,31 +1826,154 @@ def test_global_flow_deploys_rexw_through_the_generated_tree(tmp_path: Path) -> 
     assert "submit" in proc.stdout
 
 
-def test_rexw_deploys_for_any_global_harness(tmp_path: Path) -> None:
+@pytest.mark.parametrize("harness", ["pi", "codex", "cursor"])
+def test_rexw_deploys_for_any_global_harness(tmp_path: Path, harness: str) -> None:
     m = _load()
-    home = tmp_path / "home"
-    _patch_home(m, home)
+    _patch_home(m, tmp_path / "home")
     _kit_copy(m, tmp_path)
 
-    m.do_global_flow(_cfg(m, ["codex"]), _quiet(m))
+    m.do_global_flow(_cfg(m, [harness]), _quiet(m))
 
-    assert (home / ".local/bin/rexw").is_symlink()
+    link = m.HOME / ".local/bin/rexw"
+    assert link.is_symlink() and os.access(link, os.X_OK)
+    assert _paths(m)[str(link)]["source"] == os.readlink(link)
 
 
-def test_rexw_leaves_a_foreign_file_on_path_alone(tmp_path: Path) -> None:
+def test_rexw_refreshes_in_place_without_sweeping_aliases(tmp_path: Path) -> None:
     m = _load()
-    home = tmp_path / "home"
-    _patch_home(m, home)
+    _patch_home(m, tmp_path / "home")
+    kit = _kit_copy(m, tmp_path)
+    cfg = _cfg(m, ["cc"])
+    m.do_global_flow(cfg, _quiet(m))
+    link = m.HOME / ".local/bin/rexw"
+    alias = link.with_name("rx")
+    alias.symlink_to("rexw")
+    os.utime(link, (1, 1), follow_symlinks=False)
+
+    m.do_global_flow(cfg, _quiet(m))
+    assert link.lstat().st_mtime == 1
+    assert os.readlink(alias) == "rexw" and str(alias) not in _paths(m)
+
+    source = kit / ".shared-llm/public/extensions/common/rexw/rexw.py"
+    source.write_text("#!/usr/bin/env python3\nprint('updated')\n")
+    m.do_global_flow(cfg, _quiet(m))
+    assert alias.read_bytes() == source.read_bytes()
+    assert link.lstat().st_mtime == 1 and os.access(link, os.X_OK)
+
+
+def test_rexw_repoints_a_recorded_relative_link(tmp_path: Path) -> None:
+    m = _load()
+    _patch_home(m, tmp_path / "home")
     _kit_copy(m, tmp_path)
-    mine = home / ".local/bin/rexw"
-    _write(mine, "#!/bin/sh\necho mine\n")
-    other = home / ".local/bin/herdr"
+    cfg = _cfg(m, ["cc"])
+    m.do_global_flow(cfg, _quiet(m))
+    link = m.HOME / ".local/bin/rexw"
+    generated = os.readlink(link)
+    link.unlink()
+    link.symlink_to(os.path.relpath(generated, link.parent))
+
+    m.do_global_flow(cfg, _quiet(m))
+    assert os.readlink(link) == generated == _paths(m)[str(link)]["source"]
+
+
+@pytest.mark.parametrize("target", ["file", "external", "dangling", "statusline", "same"])
+def test_rexw_reports_and_never_claims_a_foreign_destination(
+    tmp_path: Path, target: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    m = _load()
+    _patch_home(m, tmp_path / "home")
+    _kit_copy(m, tmp_path)
+    link = m.HOME / ".local/bin/rexw"
+    other = link.with_name("herdr")
     _write(other, "binary\n")
+    prompt = link.with_name("prompt-status")
+    statusline = m.generated_root() / "claude/statusline.sh"
+    prompt.symlink_to(statusline)
+    targets = {
+        "external": other,
+        "dangling": tmp_path / "missing",
+        "statusline": statusline,
+        "same": m.generated_root() / m.REXW_GENERATED_REL,
+    }
+    if target == "file":
+        link.write_text("mine")
+    else:
+        link.symlink_to(targets[target])
 
     m.do_global_flow(_cfg(m, ["cc"]), _quiet(m))
-
-    assert not mine.is_symlink() and mine.read_text() == "#!/bin/sh\necho mine\n"
+    assert prompt.readlink() == statusline and prompt.is_file()
     assert other.read_text() == "binary\n"
+    assert not {str(link), str(other), str(prompt)} & _paths(m).keys()
+    assert any(
+        str(link) in line and "foreign" in line
+        for line in capsys.readouterr().out.splitlines()
+    )
+    m.do_global_flow(_cfg(m, []), _quiet(m))
+    if target == "file":
+        assert not link.is_symlink() and link.read_text() == "mine"
+    else:
+        assert link.readlink() == targets[target]
+    assert "changed since deployment" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("record", ["corrupt", "sibling", "wrong-source"])
+def test_rexw_manifest_recovery_never_claims_bin_links(
+    tmp_path: Path, record: str
+) -> None:
+    m = _load()
+    _patch_home(m, tmp_path / "home")
+    bin_dir = m.HOME / ".local/bin"
+    bin_dir.mkdir(parents=True)
+    statusline = m.generated_root() / "claude/statusline.sh"
+    _write(statusline, "prompt")
+    links = {
+        bin_dir / "prompt": statusline,
+        bin_dir / "my-cli": KIT / "tools/harness.py",
+        bin_dir / "rexw": statusline,
+    }
+    for link, source in links.items():
+        link.symlink_to(source)
+    if record == "corrupt":
+        m.manifest_path().write_text("{invalid")
+    else:
+        key = bin_dir / ("my-cli" if record == "sibling" else "rexw")
+        meta = {"kind": "link", "source": str(links[key])}
+        payload = {"version": 1, "paths": {str(key): meta}}
+        m.manifest_path().write_text(json.dumps(payload))
+
+    for _ in range(2):
+        m.do_global_flow(_cfg(m, []), _quiet(m))
+        for link, source in links.items():
+            assert link.readlink() == source
+            assert str(link) not in _paths(m)
+
+
+def test_rexw_lost_manifest_keeps_live_target_without_adopting_link(
+    tmp_path: Path,
+) -> None:
+    m = _load()
+    _patch_home(m, tmp_path / "home")
+    _kit_copy(m, tmp_path)
+    m.do_global_flow(_cfg(m, ["cc"]), _quiet(m))
+    link = m.HOME / ".local/bin/rexw"
+    m.manifest_path().write_text("{corrupt")
+    for harnesses in ([], ["cc"], []):
+        m.do_global_flow(_cfg(m, harnesses), _quiet(m))
+        assert str(link) not in _paths(m)
+        assert link.is_symlink() and link.is_file()
+
+
+def test_rexw_stale_record_does_not_authorize_a_different_link(tmp_path: Path) -> None:
+    m = _load()
+    _patch_home(m, tmp_path / "home")
+    _kit_copy(m, tmp_path)
+    m.do_global_flow(_cfg(m, ["cc"]), _quiet(m))
+    link = m.HOME / ".local/bin/rexw"
+    link.unlink()
+    target = m.generated_root() / "claude/statusline.sh"
+    link.symlink_to(target)
+    m.do_global_flow(_cfg(m, []), _quiet(m))
+    assert link.readlink() == target and str(link) not in _paths(m)
 
 
 def test_rexw_retires_link_and_generated_copy_when_its_source_is_gone(
@@ -1866,20 +1989,32 @@ def test_rexw_retires_link_and_generated_copy_when_its_source_is_gone(
     assert link.is_symlink() and generated.is_file()
 
     (kit / ".shared-llm/public/extensions/common/rexw/rexw.py").unlink()
-    m.do_global_flow(_cfg(m, ["cc"]), _quiet(m))
-
+    manifest = m.HomeManifest()
+    m.do_home_runtime(_cfg(m, ["cc"]), _quiet(m), manifest)
+    assert generated.is_file(), "planning retirement must not strand the link"
+    manifest.finalize(_quiet(m))
     assert not link.exists() and not link.is_symlink()
+    assert str(link) not in _paths(m) and generated.is_file()
+    manifest.commit_generated(_quiet(m))
     assert not generated.exists()
 
 
-def test_rexw_exclude_skips_and_retires_the_deployment(tmp_path: Path) -> None:
+@pytest.mark.parametrize("installed", [False, True])
+def test_rexw_exclude_skips_and_retires_the_deployment(
+    tmp_path: Path, installed: bool
+) -> None:
     m = _load()
     home = tmp_path / "home"
     _patch_home(m, home)
     _kit_copy(m, tmp_path)
-    m.do_global_flow(_cfg(m, ["cc"]), _quiet(m))
     link = home / ".local/bin/rexw"
-    assert link.is_symlink()
+    if installed:
+        m.do_global_flow(_cfg(m, ["cc"]), _quiet(m))
+        assert link.is_symlink()
+    link.parent.mkdir(parents=True, exist_ok=True)
+    live, missing = link.with_name("prompt"), link.with_name("old-hook")
+    live.symlink_to(m.generated_root() / "claude/statusline.sh")
+    missing.symlink_to(m.generated_root() / "claude/hooks/missing")
 
     m.do_global_flow(
         {**_cfg(m, ["cc"]), "exclude": ["extensions/common/rexw"]}, _quiet(m)
@@ -1887,3 +2022,6 @@ def test_rexw_exclude_skips_and_retires_the_deployment(tmp_path: Path) -> None:
 
     assert not link.exists() and not link.is_symlink()
     assert not (home / ".shared-llm/generated/extensions/common/rexw/rexw.py").exists()
+    assert live.is_symlink() and live.is_file()
+    assert missing.is_symlink() and not missing.exists()
+    assert not {str(link), str(live), str(missing)} & _paths(m).keys()

@@ -6,7 +6,7 @@
 
 - **Rex**, installed by your dotfiles, not by this kit. Run `rex --version` and check that it names Superlogical Rex. Debian ships an unrelated Perl tool that is also called `rex`; `rexw submit` refuses it (it checks `rex version --json`).
 - Agents that report their own status (OSC 7501): Claude Code 2.1.295+, Codex rust-v0.163.0+, Pi 1.1.0+. Cursor CLI works without it, through process facts.
-- `~/.local/bin` on your `PATH`. `just update` (its global step) copies `rexw.py` into `~/.shared-llm/generated/extensions/common/rexw/` and links `~/.local/bin/rexw` to that copy. The link is recorded in `~/.shared-llm/manifest.json`, so a later run re-points or removes it. A real file already at `~/.local/bin/rexw` is left alone. To skip the deployment, add `extensions/common/rexw` to `exclude:`.
+- `~/.local/bin` on your `PATH`. With at least one harness in `global:`, `just update` copies `rexw.py` into `~/.shared-llm/generated/extensions/common/rexw/` and links `~/.local/bin/rexw` to that copy. The kit only re-points or removes the link recorded in `~/.shared-llm/manifest.json`. It warns and leaves a real file or unrecorded link alone, even if the link points to the generated copy. It never scans the rest of `~/.local/bin`. To skip the deployment, add `extensions/common/rexw` to `exclude:`.
 - Do not run `rex skill setup`. It writes `~/.claude/settings.json` and `~/.codex/hooks.json`, which this kit and your dotfiles manage.
 
 ## The five commands
