@@ -1,0 +1,6 @@
+type: skill
+name: rex-worker
+description: .shared-llm/public/layers/slash-commands/common/common/rex-worker/description.md
+inputs:
+  - .shared-llm/public/layers/slash-commands/common/common/rex-worker/command.md
+output: .claude/skills/rex-worker/SKILL.md

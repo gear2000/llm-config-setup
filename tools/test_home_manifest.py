@@ -21,6 +21,7 @@ import importlib.util
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -1800,3 +1801,89 @@ if __name__ == "__main__":
     import subprocess
 
     sys.exit(subprocess.call([sys.executable, "-m", "pytest", __file__, "-q"]))
+
+
+# --- rexw on PATH ------------------------------------------------------------
+
+
+def test_global_flow_deploys_rexw_through_the_generated_tree(tmp_path: Path) -> None:
+    m = _load()
+    home = tmp_path / "home"
+    _patch_home(m, home)
+    _kit_copy(m, tmp_path)
+
+    m.do_global_flow(_cfg(m, ["cc"]), _quiet(m))
+
+    link = home / ".local/bin/rexw"
+    generated = home / ".shared-llm/generated/extensions/common/rexw/rexw.py"
+    assert link.is_symlink()
+    assert Path(os.readlink(link)) == generated
+    assert generated.stat().st_mode & 0o111, "rexw must stay executable"
+    assert _paths(m)[str(link)]["source"] == str(generated)
+    # The deployed command runs: shebang, exec bit and the symlink path together.
+    proc = subprocess.run([str(link), "--help"], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    assert "submit" in proc.stdout
+
+
+def test_rexw_deploys_for_any_global_harness(tmp_path: Path) -> None:
+    m = _load()
+    home = tmp_path / "home"
+    _patch_home(m, home)
+    _kit_copy(m, tmp_path)
+
+    m.do_global_flow(_cfg(m, ["codex"]), _quiet(m))
+
+    assert (home / ".local/bin/rexw").is_symlink()
+
+
+def test_rexw_leaves_a_foreign_file_on_path_alone(tmp_path: Path) -> None:
+    m = _load()
+    home = tmp_path / "home"
+    _patch_home(m, home)
+    _kit_copy(m, tmp_path)
+    mine = home / ".local/bin/rexw"
+    _write(mine, "#!/bin/sh\necho mine\n")
+    other = home / ".local/bin/herdr"
+    _write(other, "binary\n")
+
+    m.do_global_flow(_cfg(m, ["cc"]), _quiet(m))
+
+    assert not mine.is_symlink() and mine.read_text() == "#!/bin/sh\necho mine\n"
+    assert other.read_text() == "binary\n"
+
+
+def test_rexw_retires_link_and_generated_copy_when_its_source_is_gone(
+    tmp_path: Path,
+) -> None:
+    m = _load()
+    home = tmp_path / "home"
+    _patch_home(m, home)
+    kit = _kit_copy(m, tmp_path)
+    m.do_global_flow(_cfg(m, ["cc"]), _quiet(m))
+    link = home / ".local/bin/rexw"
+    generated = home / ".shared-llm/generated/extensions/common/rexw/rexw.py"
+    assert link.is_symlink() and generated.is_file()
+
+    (kit / ".shared-llm/public/extensions/common/rexw/rexw.py").unlink()
+    m.do_global_flow(_cfg(m, ["cc"]), _quiet(m))
+
+    assert not link.exists() and not link.is_symlink()
+    assert not generated.exists()
+
+
+def test_rexw_exclude_skips_and_retires_the_deployment(tmp_path: Path) -> None:
+    m = _load()
+    home = tmp_path / "home"
+    _patch_home(m, home)
+    _kit_copy(m, tmp_path)
+    m.do_global_flow(_cfg(m, ["cc"]), _quiet(m))
+    link = home / ".local/bin/rexw"
+    assert link.is_symlink()
+
+    m.do_global_flow(
+        {**_cfg(m, ["cc"]), "exclude": ["extensions/common/rexw"]}, _quiet(m)
+    )
+
+    assert not link.exists() and not link.is_symlink()
+    assert not (home / ".shared-llm/generated/extensions/common/rexw/rexw.py").exists()

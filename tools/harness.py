@@ -980,6 +980,24 @@ def plan_herdr_config(root: Path) -> LinkPlan:
     return LinkPlan({destination: generated}, [destination.parent])
 
 
+def plan_rexw(kit_shared: Path) -> LinkPlan:
+    """Deploy `rexw` onto PATH the same way herdr-config.toml is deployed: copy the
+    kit source into the durable generated tree, link ~/.local/bin/rexw at the copy.
+    The copy keeps the source's executable bit, so the link runs it directly.
+    ~/.local/bin is the XDG user executable dir (install-herdr.sh uses it too);
+    putting it on PATH is the user's job. Only links this kit owns are pruned
+    there; real files such as an installed herdr binary are never touched."""
+    source = kit_shared / REXW_SOURCE_REL
+    destination = HOME / REXW_HOME_REL
+    generated = generated_root() / REXW_GENERATED_REL
+    if not source.is_file():
+        # The stale generated copy is dropped by the end-of-run commit phase,
+        # after its home link is gone — never before.
+        return LinkPlan({}, [destination.parent])
+    _sync_generated_file(source, generated)
+    return LinkPlan({destination: generated}, [destination.parent])
+
+
 def reconcile(
     plan: LinkPlan,
     family: str,
@@ -2609,12 +2627,19 @@ def manifest_path() -> Path:
 
 GENERATED_MARKER = "/.shared-llm/generated/"
 
+# rexw: the one-worker Rex tool, a whole file (never composed). Its generated copy
+# keeps the source layout; the home link is the command name on PATH.
+REXW_SOURCE_REL = "extensions/common/rexw/rexw.py"  # under .shared-llm/public/
+REXW_GENERATED_REL = "extensions/common/rexw/rexw.py"  # under the generated root
+REXW_HOME_REL = ".local/bin/rexw"
+
 LOCK_PATH_REL = ".shared-llm/.global.lock"
 
 # The ONLY home surfaces this kit deploys into. Everything the manifest may ever
 # delete has to live under one of them — a recorded path outside them is a sign
 # of a hand-edited or corrupted manifest, not of something we deployed.
-MANAGED_HOME_RELS = (".claude", ".pi", ".agents", ".config/herdr")
+# `.local/bin` holds the one deployed executable, `rexw` (see plan_rexw).
+MANAGED_HOME_RELS = (".claude", ".pi", ".agents", ".config/herdr", ".local/bin")
 
 # The two mutable settings files, the only paths kind "settings" may name.
 SETTINGS_RELS = (".claude/settings.json", ".pi/agent/settings.json")
@@ -2634,6 +2659,7 @@ GENERATED_FILES = (
     "claude/statusline.sh",
     "extensions/common/upagent/offerings.yaml",
     "herdr-config.toml",
+    REXW_GENERATED_REL,
 )
 
 
@@ -4382,6 +4408,26 @@ def do_home_runtime(
             f"repointed {herdr_counts['repoint']}, pruned {herdr_counts['prune']}, "
             f"skipped-foreign {herdr_counts['skip-foreign']}"
         )
+
+    # 4. rexw — harness-neutral, so any global harness deploys it (exclude-aware).
+    if _is_excluded(kit_shared / REXW_SOURCE_REL, kit_shared, exclude):
+        rexw_plan = LinkPlan({}, [(HOME / REXW_HOME_REL).parent])
+    else:
+        rexw_plan = plan_rexw(kit_shared)
+    for dst, src in rexw_plan.desired.items():
+        manifest.record_link(dst, src)
+        manifest.mark_generated(src)
+    rexw_counts = reconcile(
+        rexw_plan,
+        repo_family(kit),
+        plan_only=False,
+        force=False,
+        repo_root=kit,
+    )
+    log.always(
+        f"  rexw: created {rexw_counts['create']}, repointed {rexw_counts['repoint']}, "
+        f"pruned {rexw_counts['prune']}, skipped-foreign {rexw_counts['skip-foreign']}"
+    )
 
 
 @contextmanager

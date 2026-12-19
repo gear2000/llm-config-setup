@@ -30,6 +30,8 @@ Known limits carried into the Rex work:
 
 The Herdr hub code under `.shared-llm/public/extensions/common/upagent/` stays in place, unchanged, until the Rex flow is proven.
 
+**Built so far.** The five steps are one tool, `rexw` (`.shared-llm/public/extensions/common/rexw/rexw.py`), which `just update` deploys to `~/.local/bin/rexw` through `~/.shared-llm/generated/`. The `rex-worker` skill teaches a main agent the loop, and [`docs/REX-WORKER.md`](docs/REX-WORKER.md) covers setup and limits. Offline tests pass; the live drill against a real Rex session is still pending.
+
 ## License
 
 SPDX-License-Identifier: GPL-3.0-or-later
@@ -426,7 +428,7 @@ Brand-free agent personas the global step copies into `~/.claude/agents/` and `~
 | `upagent-rescuer` | Short-lived advisory salvage assessor hired only for contradictory evidence about a vanished… |
 | `upagent-sentinel` | Per-request UpAgent supervision pane, duty-bound to exactly one worker from liftoff to closeout;… |
 
-### Slash-command skills (42)
+### Slash-command skills (43)
 
 Routed slash-command skills — `do-*` symlinks to Pi only, `cc-*` stays Claude-only. `cc/do-convert --herdr` and Claude-only `/hil` are the primary workflow surface. Other common skills ship to every configured harness. Composed into a destination's `.claude/skills/<name>/SKILL.md`.
 
@@ -460,6 +462,7 @@ Routed slash-command skills — `do-*` symlinks to Pi only, `cc-*` stays Claude-
 | `pr-tests` | Map a pinned PR's behavior to real entry points and meaningful assertions. Distinguish static… |
 | `qa` | Interactive QA session where the user reports bugs conversationally. Clarifies, explores for… |
 | `refactor-safe` | Refactor existing code without changing behavior: characterize the unchanged implementation first,… |
+| `rex-worker` | Delegate one bounded task to one sub-agent (Claude Code, Codex, Pi or Cursor) in a Rex block with… |
 | `security` | Generic security best practices. Use when implementing auth flows, secrets management, IAM… |
 | `tui-control` | Internal TUI plan controller for a checked plan.md and route.yaml under HERDR_ENV=1. Runs phase… |
 | `unslop` | Cut AI tells from any writing and add human voice. Apply to every user-facing document, report,… |
