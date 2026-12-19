@@ -563,16 +563,12 @@ print('{{"type":"agent_settled","aborted":false}}')
     assert len(h.sends()) == 4
 
 
-def test_no_send_during_pending_turn(
-    h: Harness, capsys: pytest.CaptureFixture[str]
-) -> None:
-    h.scenario(on_run=[status("idle")])
-    h.feed(status("idle"))
+def pending_turn(h: Harness, agent: str = "claude") -> rexw.Worker:
     worker = rexw.Worker(
         "w1",
         SESSION,
         BLOCK,
-        "pi",
+        agent,
         str(h.repo),
         str(h.result),
         0,
@@ -583,8 +579,19 @@ def test_no_send_during_pending_turn(
     )
     rexw.worker_dir("w1").mkdir(parents=True)
     rexw.save_worker(worker)
+    return worker
+
+
+def test_no_send_during_pending_turn(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    h.scenario(on_run=[status("idle")])
+    h.feed(status("idle"))
+    pending_turn(h, "pi")
     wait = h.run("wait", "w1", "--timeout", "0.01", capsys=capsys)[1]
     assert wait["state"] == "working" and wait["timed_out"]
+    check = h.run("check", "w1", capsys=capsys)[1]
+    assert not check["alive"] and check["verdict"] != "active"
     assert (
         h.run("continue", "w1", "--prompt-file", str(h.prompt), capsys=capsys)[0] == 1
     )
@@ -596,27 +603,16 @@ def test_no_send_during_pending_turn(
     assert not rexw.load_worker("w1").finished
 
 
-def test_force_reaps_headless_group_before_close(
-    h: Harness, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_reap_headless_group_before_close(
+    h: Harness,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    interrupt: bool,
 ) -> None:
-    h.scenario()
     h.feed(status("working"))
-    worker = rexw.Worker(
-        "w1",
-        SESSION,
-        BLOCK,
-        "claude",
-        str(h.repo),
-        str(h.result),
-        0,
-        0,
-        None,
-        mode="headless",
-        turn=1,
-    )
+    worker = pending_turn(h)
     directory = rexw.worker_dir("w1")
-    directory.mkdir(parents=True)
-    rexw.save_worker(worker)
     (directory / "stdin").write_text("timer drill")
     agent = h.bindir / "claude"
     agent.write_text(
@@ -628,6 +624,7 @@ def test_force_reaps_headless_group_before_close(
         stdout=subprocess.DEVNULL,
     )
     h.procs.append(runner)
+    h.scenario(pid=os.getpid(), foreground={"pid": runner.pid, "name": "python3"})
     deadline = time.monotonic() + 5
     log = rexw.turn_log(worker)
     while not log.exists() or not log.stat().st_size:
@@ -647,10 +644,44 @@ def test_force_reaps_headless_group_before_close(
         return original(*args)
 
     monkeypatch.setattr(rexw, "rex", observed)
+    if interrupt:
+        runner.send_signal(signal.SIGINT)
+        runner.wait(timeout=3)
+        h.scenario(pid=os.getpid())  # Rex returns the shell to the foreground.
+        wait = h.run("wait", "w1", "--timeout", "1", capsys=capsys)[1]
+        assert wait["state"] == "failed" and wait["reason"] == "interrupted"
+        assert wait["session_id"] == "abc" and not wait["timed_out"]
+        check = h.run("check", "w1", capsys=capsys)[1]
+        assert not check["alive"] and check["verdict"] == "quiet"
     code, out = h.run("finish", "w1", "--force", capsys=capsys)
     assert code == 0 and out["forced"] and out["closed"] and not out["result_valid"]
-    assert runner.wait(timeout=2) == out["exit_code"] == 143
+    assert runner.wait(timeout=2) == out["exit_code"] == (130 if interrupt else 143)
     assert rexw.load_worker("w1").finished
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_missing_runner_exit(
+    h: Harness, capsys: pytest.CaptureFixture[str], closed: bool
+) -> None:
+    h.scenario()
+    event = exited()
+    event["payload"]["event"] = {"type": "block_closed", "payload": {"block_id": BLOCK}}
+    h.feed(event if closed else status("idle"))
+    worker = pending_turn(h)
+    with subprocess.Popen(["true"], start_new_session=True) as gone:
+        worker.turn_pid = gone.pid
+    worker.prompt_sent = True
+    rexw.turn_log(worker).touch()
+    rexw.save_worker(worker)
+    check = h.run("check", "w1", capsys=capsys)[1]
+    assert not check["alive"] and check["verdict"] != "active"
+    wait = h.run("wait", "w1", "--timeout", "1", capsys=capsys)[1]
+    assert wait["state"] == ("exited" if closed else "failed")
+    code, out = h.run("finish", "w1", "--force", capsys=capsys)
+    assert code == 0 and out["forced"] and out["closed"] and out["exit_code"] is None
+    assert rexw.load_worker("w1").finished
+    closes = [c for c in h.calls() if c["argv"][:2] == ["block", "close"]]
+    assert len(closes) == int(not closed)
 
 
 def test_notification_or_child_is_not_root_result() -> None:

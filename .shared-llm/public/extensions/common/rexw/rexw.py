@@ -372,7 +372,10 @@ def read_state(worker: Worker) -> BlockState:
         if last := process.get("last_exit"):
             return BlockState(exited=True, exit_code=last["exit_code"])
         if worker.mode == "headless":
-            return BlockState(pid=process["child"]["pid"])
+            # When _turn exits, bash takes the terminal back.
+            shell = process["child"]["pid"]
+            idle = process["foreground"]["pid"] == shell
+            return BlockState(pid=shell, state="idle" if idle else "working")
         records = json.loads(rex("block", "call", "program_status", *target))["records"]
     except TargetMissing:
         return BlockState(closed=True)  # saved full IDs, not ambiguous labels
@@ -941,6 +944,14 @@ def turn_log(worker: Worker) -> Path:
     return worker_dir(worker.label) / f"turn-{worker.turn}.log"
 
 
+def signal_turn(pid: int, sig: int) -> bool:
+    try:
+        os.killpg(pid, sig)
+    except ProcessLookupError:
+        return False  # timeout and its group are gone
+    return True
+
+
 def run_turn(worker: Worker) -> int:
     """Inside the block. Only this process writes worker.json until exit."""
     source = worker_dir(worker.label) / "stdin"
@@ -966,36 +977,39 @@ def run_turn(worker: Worker) -> int:
         worker.prompt_sent = True
         save_worker(worker)
         assert proc.stdout is not None
-        for line in proc.stdout:
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
-                text = line.strip()  # CLI diagnostics
-            else:
-                text = (
-                    events.consume(worker.agent, event)
-                    if isinstance(event, dict)
-                    else ""
-                )
-            if text:
-                for secret in private:
-                    text = text.replace(secret, "[redacted]")
-                print(text, file=log)
-                print(text, flush=True)
-        code = proc.wait()
+        try:
+            for line in proc.stdout:
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    text = line.strip()  # CLI diagnostics
+                else:
+                    if not isinstance(event, dict):
+                        continue
+                    text = events.consume(worker.agent, event)
+                if text:
+                    for secret in private:
+                        text = text.replace(secret, "[redacted]")
+                    print(text, file=log)
+                    print(text, flush=True)
+        except KeyboardInterrupt:
+            worker.turn_error = "interrupted"
+            signal_turn(proc.pid, signal.SIGTERM)
+        finally:
+            proc.stdout.close()
+            code = proc.wait()
     worker.exit_code = 128 - code if code < 0 else code
-    if (
-        not events.session_id
-        or worker.session_id
-        and worker.session_id != events.session_id
-    ):
+    sid = events.session_id
+    if sid and worker.session_id in (None, sid):
+        worker.session_id = sid
+    if worker.turn_error:
+        worker.exit_code = 130
+    elif not sid or sid != worker.session_id:
         worker.turn_error = "missing or changed session ID"
-    else:
-        worker.session_id = events.session_id
-        if events.error or not events.final:
-            worker.turn_error = (
-                "agent error" if events.error else "missing successful final event"
-            )
+    elif events.error or not events.final:
+        worker.turn_error = (
+            "agent error" if events.error else "missing successful final event"
+        )
     save_worker(worker)
     print(
         f"turn {worker.turn} exited {worker.exit_code}: {worker.turn_error or 'complete'}"
@@ -1066,19 +1080,26 @@ def turn_facts(
     state: BlockState | None = None,
     validation: tuple[dict[str, Any] | None, list[str]] | None = None,
 ) -> dict[str, Any]:
+    pid = worker.turn_pid
+    if worker.exit_code is None:
+        state = state or read_state(worker)
+        if state.state == "idle" and pid and not signal_turn(pid, 0):
+            worker = load_worker(worker.label)  # recheck after the Rex call
+            if worker.exit_code is None:
+                worker.turn_error = "runner exited without an exit code"
     code = worker.exit_code
     facts = dict(
         label=worker.label,
         turn=worker.turn,
         session_id=worker.session_id,
-        pid=worker.turn_pid,
+        pid=pid,
         exit_code=code,
         log=str(turn_log(worker)),
         timed_out=False,
     )
-    if code is None:
-        interruption = (state or read_state(worker)).interruption()
-        return {**facts, **(interruption or {"state": "working"})}
+    if code is None and not worker.turn_error:
+        assert state is not None
+        return {**facts, **(state.interruption() or {"state": "working"})}
     if code or worker.turn_error:
         expired = code in (124, 137)
         with turn_log(worker).open() as log:
@@ -1107,11 +1128,10 @@ def stop_turn(worker: Worker) -> Worker:
     deadline = time.monotonic() + 15
     sig = signal.SIGTERM
     while time.monotonic() < deadline:
-        try:
-            os.killpg(pid, sig)
-        except ProcessLookupError:
+        if not signal_turn(pid, sig):
+            state = read_state(worker)
             worker = load_worker(worker.label)
-            if worker.exit_code is not None:
+            if worker.exit_code is not None or state.state != "working":
                 return worker
         sig = 0  # probe only
         time.sleep(0.1)
@@ -1270,7 +1290,7 @@ def cmd_check(args: argparse.Namespace) -> dict[str, Any]:
         facts = turn_facts(worker, state)
         running = facts["state"] == "working"
         cpu = tree_facts(worker.turn_pid) if running and worker.turn_pid else {}
-        verdict = "active" if running else "quiet"
+        verdict = "active" if cpu else "quiet"
         facts.update(
             alive=bool(cpu),
             cpu_seconds=round(sum(cpu.values()), 3),
@@ -1393,7 +1413,10 @@ def cmd_finish(args: argparse.Namespace) -> dict[str, Any]:
         del out["state"]
         out.update(state.interruption())
         if headless and worker.exit_code is None and not out.get("state"):
-            return out | turn_facts(worker, state)
+            facts = turn_facts(worker, state)
+            if facts["state"] == "working":
+                return out | facts
+            worker = load_worker(worker.label)
         result, errors = validate_result(worker, state)
         out.update(result_valid=result is not None, result=result, result_errors=errors)
         if headless:

@@ -39,18 +39,18 @@ printf 'Does the fix cover an empty input? Add that test if needed.\n' > /tmp/ne
 "$worker" finish fix-parser
 ```
 
-`submit --mode headless` makes the default explicit. `--limit` sets the process limit in seconds, initially 1800. `continue` inherits it unless you supply a new one. GNU `timeout` sends TERM at the deadline and KILL ten seconds later if necessary. `check` reports the timeout PID, CPU seconds, descendant count, exit code and log path. Its `verdict` is `active` while the turn runs, `quiet` between turns and `exited` when the block or shell is gone. Low CPU use does not end a turn.
+`submit --mode headless` makes the default explicit. `--limit` sets the process limit in seconds, initially 1800. `continue` inherits it unless you supply a new one. GNU `timeout` sends TERM at the deadline and KILL ten seconds later if necessary. `check` reports the timeout PID, CPU seconds, descendant count, exit code and log path. Its `verdict` is `active` when it sees a live turn process, `quiet` when it sees none and `exited` when the block or shell is gone. Low CPU use does not end a turn.
 
 Read `state` from `wait` or `check`:
 
 - `working`: the turn is still pending. `wait` returns after at most 100 seconds even for a larger `--timeout`. If `timed_out: true` accompanies `working`, repeat `wait`. The turn deadline has not fired.
 - `done`: the process exited zero, the agent reported success and the result has the current token. Check `status` for the task outcome. `done` can still mean the agent needs input. Skip `closeout`.
 - `needs_result`: read `result_errors`. For a missing or stale result, run `closeout <label>`. It resumes the same session and requests the file with the latest token. It waits like `wait`. If the answer is already valid it sends nothing. The third unanswered ask returns `closeout: unresponsive`. Stop asking. Both `ls` and `check` show `closeout_count`.
-- `failed` or `timed_out`: inspect `exit_code`, `reason`, `tail` and the log. Codes 124 and 137 mean the turn timed out. A file alone cannot establish success. The shell stays open for a new instruction. `exited` means the block or shell ended before the turn reported its exit.
+- `failed` or `timed_out`: inspect `exit_code`, `reason`, `tail` and the log. Codes 124 and 137 mean the turn timed out. Ctrl+C in the block stops the turn with `reason: interrupted` and exit code 130. A file alone cannot establish success. The shell stays open for a new instruction. `exited` means the block or shell ended before the turn reported its exit.
 
 `session` names the Rex session. `session_id` is the agent conversation. `continue` checks saved history first, then uses `claude --resume ID`, `codex exec resume ID` or `pi --session FILE` in the same block and directory. Pi also needs a matching ID in the file. An ID alone is not proof of saved history. If delivery is uncertain or history is missing, inspect the block and log. Never paste a prompt into the headless shell or automatically resend it. `submit --continue` is only for interactive startup.
 
-`finish --keep` checks the file and compares all changes since submit. Plain `finish` closes the block after the turn. If the human chooses to stop early, use `finish <label> --force`. It signals the `timeout` process group and waits for the group to disappear and the runner to record the exit before closing the block. Check `forced`, `closed` and any `error` before reusing the worktree. Track detached jobs separately. Use `ls` to match the label, block, session and worktree before recovering a worker.
+`finish --keep` checks the file and compares all changes since submit. Plain `finish` closes the block after the turn. If the human chooses to stop early, use `finish <label> --force`. It signals the `timeout` process group and waits for it to disappear. If the runner or block is already gone without a recorded exit, `finish` can still close the worker with `exit_code: null`. Check `forced`, `closed` and any `error` before reusing the worktree. Track detached jobs separately. Use `ls` to match the label, block, session and worktree before recovering a worker.
 
 ### Headless permissions
 
