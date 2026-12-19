@@ -4,9 +4,9 @@
 
 ## Prerequisites
 
-- **Rex**, installed by your dotfiles, not by this kit. Run `rex version` and check that it names Superlogical Rex. Debian ships an unrelated Perl tool that is also called `rex`; the worker tool rejects it by checking `rex version --json`.
+- **Superlogical Rex**, installed by your dotfiles, not by this kit. Tested with Rex 1.0.1, API revision 31. Check `rex version --json` for `rex_version`. Debian ships an unrelated Perl tool named `rex`.
 - Run inside a **local Rex session** or pass `--session <target>` to `submit`. `rexw` compares Rex PIDs with local `/proc`. Leave `REX_SERVER` unset or use a local Unix socket path such as `unix:///run/rex/server.sock`. Host labels, network addresses and `-S` are unsupported. Do not use a forwarded socket.
-- Agents that report their own status (OSC 7501): Claude Code 2.1.295+, Codex rust-v0.163.0+, Pi 1.1.0+. Cursor CLI works without it, through process facts.
+- Agents that report their own status (OSC 7501): Claude Code 2.1.295+, Codex rust-v0.163.0+, Pi 1.1.0+. `cursor-agent` varies by build. Check `cursor-agent --version`.
 - Linux with `/proc`. List at least one harness under `global:` in `~/.shared-llm.yaml` and run `just update`. With `global: []`, a destination can get the skill but not the executable. To skip the copy, add `extensions/common/rexw` to `exclude:`.
 - Do not run `rex skill setup`. It writes `~/.claude/settings.json` and `~/.codex/hooks.json`, which this kit and your dotfiles manage.
 
@@ -32,7 +32,7 @@ By default each command has a 110-second limit. `submit` allows 15 seconds for t
 
 ## Worked example
 
-Run this inside local Rex with a fresh label. Outside Rex add `--session <target>` before `--`.
+Run this inside local Rex with a fresh label. Outside Rex, use `rex ls` to choose a session or `rex new workers` to create one. Add `--session workers` before `--` on the initial submit. Later commands use the saved session ID.
 
 ```bash
 git worktree add ../myrepo-fix-parser -b fix/parser
@@ -47,19 +47,22 @@ printf 'Fix the off-by-one in src/parser.py and add a test.\n' > /tmp/task.md
 ~/.shared-llm/generated/extensions/common/rexw/rexw.py finish fix-parser         # report and close
 ```
 
-If any command reports `blocked`, read `blocked_msg`. Check `blocked_at` and inspect `rex capture -s <session> -b <block_id> --trim` if the message is missing or repeated. Identical text can belong to a new question. Answer only a confirmed pending request:
+If any command reports `blocked`, check `blocked_at` and `blocked_msg`. Inspect `rex capture -s <session> -b <block_id> --trim` before granting permission. Codex 0.179.0 reports `kind: permission` without a message for both `startup/trust` and shell approvals. Pi dialogs can show just the title and use `kind: question`. Identical text can belong to a new question.
+
+For a confirmed free-text prompt, send the answer and then press Enter. Rex 1.0.1 has no `send --submit`. The worker tool uses bracketed paste for multiline tasks and a separate Enter key.
 
 ```bash
-printf '%s\n' 'yes, use the existing fixture' | rex send -s <session> -b <block_id> --submit
+rex send -s <session> -b <block_id> 'yes, use the existing fixture' &&
+  rex send-key -s <session> -b <block_id> enter
 ```
 
 For a startup dialog (`prompt_sent: false`), ask the human to handle login. Verify the folder and your authority before granting trust. Use `rex send` as above or `rex send-key -s <session> -b <block_id> <key>` for a key prompt. Then run `~/.shared-llm/generated/extensions/common/rexw/rexw.py submit --continue fix-parser`. It reads the same block's status, waits for `idle` and sends the original task. If still blocked, check the screen before answering again. Proceed to `wait` only after `prompt_sent: true`.
 
-If the worker needs permission to write its result during closeout, answer and wait for it to settle. Run `finish L --keep` before asking again. A file written after the request with the latest token counts. A pending question or a question newer than the file prevents acceptance. Once quiet, retry `closeout` only if the answer is invalid. A retry after permission also recognizes a valid reply without spending another attempt.
+Codex can briefly report `idle` on paste before Enter. `wait` ignores that initial Codex `idle` until it sees `working` for the turn. If the worker needs permission to write its result during closeout, answer and wait for it to settle. Run `finish L --keep` before asking again. A file written after the request with the latest token counts. A pending question or a question newer than the file prevents acceptance. Once quiet, retry `closeout` only if the answer is invalid. A retry after permission also recognizes a valid reply without spending another attempt.
 
 ## Result file
 
-The worker writes one JSON object with exactly seven fields: `status` (`done`, `waiting_on_input` or `not_finished`), `what_was_done`, `what_was_changed` (file paths or commit SHAs), `issues_hit`, `what_was_not_done`, `how_it_was_checked` and `closeout_token`. The five lists contain strings. The worker must rewrite the file with the random token from the latest question. No token means no valid answer, even on exit. Each question reserves one of three attempts before sending. An interrupted send can consume an attempt.
+The worker writes one JSON object with exactly seven fields: `status` (`done`, `waiting_on_input` or `not_finished`), `what_was_done`, `what_was_changed` (file paths or commit SHAs), `issues_hit`, `what_was_not_done`, `how_it_was_checked` and `closeout_token`. The five lists contain strings. The worker starts with an empty token. It must finish its checks before rewriting the file with the random token from the latest question. A later permission prompt, even for a read-back, invalidates that answer. No token means no valid answer, even on exit. Each question reserves one of three attempts before sending. An interrupted send can consume an attempt.
 
 The default is `.rexw/<label>/result.json` inside the worker's `--cwd`. Keep `.rexw/` out of commits. `finish` excludes that directory from the Git baseline, changed paths and both mismatch lists. To override the default, give each worker a private `--result` path outside the `rexw` state tree. `submit` resolves relative paths against `--cwd` and returns the absolute `result_path`.
 
@@ -80,8 +83,9 @@ The state root and worker directories are owner-only. Plain `finish` attempts to
 
 ## Known limits
 
-- Rex cannot read status on demand or replay missed events. Before `rex run`, `submit` uses read-only `rex api call -s SESSION session.view` calls to trigger client attachment events. It waits for the recorder to see a session event. If the recorder or stream dies, `wait`, `check`, `closeout` and `finish` report an error. Both forms of `finish` return `state: unknown` and `result_valid: false`. Stop sending input. Plain `finish` still attempts to close the block. Use it only for your own worker.
+- `rex block call -s <session> -b <block_id> program_status` returns current `records`, not a history. It cannot recover an intervening question. Before `rex run`, `submit` waits for the recorder's first session event. Rex 1.0.1 sends the subscriber its own `client_connected` event. If the recorder or stream dies, `wait`, `check`, `closeout` and `finish` report an error. Both forms of `finish` return `state: unknown` and `result_valid: false`. Stop sending input. Plain `finish` still attempts to close the block. Use it only for your own worker.
 - Rex has no heartbeat. A hung worker stays `working`. Run `check` periodically during repeated waits. At the task deadline or after three consecutive active checks without task progress, stop and ask the human. A file watcher can keep a worker looking active.
-- `idle` does not mean finished. `closeout` exists for this.
-- Cursor CLI does not report status; `wait` and `check` fall back to process facts.
+- Claude, Codex and Pi can report `done` while a background job still runs. `check` can then report `quiet`. It samples the terminal child's process tree and worktree, not detached processes. Track required jobs separately. `finish` closes the block but does not stop detached jobs.
+- On an external block close, Rex 1.0.1 can send only `block_closed`. An `exited` result with `exit_code: null` means no exit code was observed.
+- With `--agent cursor`, the unified Grok Build 2.0.25 reports status as `grok`. `wait` honors `working` even when CPU use is low. With no status it samples process activity instead. Inspect the screen before acting on `quiet`.
 - `rex send` gives no delivery receipt. After you answer a blocked worker, confirm the state moved before sending more input.

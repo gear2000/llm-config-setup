@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import base64
 import importlib.util
 import json
 import os
@@ -49,22 +48,26 @@ FAKE_REX = textwrap.dedent(
             for event in events:
                 sink.write(json.dumps(event) + "\\n")
 
+    def session_event(kind, payload):
+        event = {{"type": kind, "payload": payload}}
+        emit([{{"type": "session_event", "payload": {{"session_id": argv[2], "event": event}}}}])
+
     if argv[:1] == ["version"]:
-        sys.stdout.write(scenario.get("version_stdout", '{{"version": "1.0.0", "api_version": "1"}}'))
+        sys.stdout.write(scenario.get("version_stdout", json.dumps({{
+            "rex_version": "1.0.1", "platform": "linux_amd64", "commit": "a" * 40,
+            "built_at": "2026-12-03T16:21:45Z", "dirty": False, "api_revision": 31,
+        }})))
         sys.exit(scenario.get("version_rc", 0))
     if argv[:2] == ["session", "inspect"]:
         if "block:closed" in argv:
             sys.exit(3)
         print(json.dumps({{"session_id": scenario.get("session_id", "session:01a1-test")}}))
         sys.exit(0)
-    if argv[:2] == ["api", "call"] and argv[2:] == ["-s", scenario.get("session_id", "session:01a1-test"), "session.view"]:
-        if (base / "subscribed").exists():
-            emit([{{"type": "session_event", "payload": {{"session_id": argv[3], "event": {{"type": "client_connected"}}}}}}])
-        sys.exit(0)
     if argv[:1] == ["events"]:
         time.sleep(scenario.get("connect_delay", 0))
         offset = feed.stat().st_size if feed.exists() else 0
         (base / "subscribed").write_text(str(os.getpid()))
+        session_event("client_connected", {{"client_id": "client:test"}})
         while True:
             if feed.exists():
                 data = feed.read_bytes()
@@ -77,10 +80,22 @@ FAKE_REX = textwrap.dedent(
                         sys.exit(0)
             time.sleep(0.02)
     if argv[:1] == ["run"]:
-        print(json.dumps({{"block": {{"block_id": scenario["block_id"]}}}}))
+        block = scenario["block_id"]
+        print(json.dumps({{"anchor_id": "block:anchor", "block_ids": [block],
+                          "split_ids": ["split:test"], "revision": 2}}))
+        session_event("block_created", {{"block_id": block}})
         emit(scenario.get("on_run", []))
         sys.exit(0)
     if argv[:1] == ["send"]:
+        if "--submit" in argv:
+            sys.exit("Error: unknown flag: --submit")
+        assert stdin.startswith("\\x1b[200~") and stdin.endswith("\\x1b[201~")
+        if "closeout_token: " in stdin and "on_paste" in scenario:
+            emit(scenario["on_paste"])
+            time.sleep(0.1)
+        sys.exit(0)
+    if argv[:1] == ["send-key"] and argv[-1] == "enter":
+        stdin = json.loads((base / "calls.jsonl").read_text().splitlines()[-2])["stdin"][6:-6]
         sends = scenario.get("on_send", [])
         done = sum(1 for line in (base / "calls.jsonl").read_text().splitlines()
                    if json.loads(line)["argv"][:1] == ["send"])
@@ -95,7 +110,9 @@ FAKE_REX = textwrap.dedent(
         emit(step.get("events", []))
         sys.exit(0)
     if argv[:3] == ["block", "call", "process"]:
-        print(json.dumps({{"process": {{"pid": scenario["pid"], "name": "agent"}}}}))
+        child = {{"pid": scenario["pid"], "name": "agent", "cwd": "/tmp"}}
+        print(json.dumps({{"last_exit": None, "foreground": scenario.get("foreground", child),
+                          "child": child, "home": "/home/user"}}))
         sys.exit(0)
     if argv[:1] == ["capture"]:
         print("last screen of the worker")
@@ -129,18 +146,37 @@ def ev_block(name: str, payload: dict[str, Any], block: str = BLOCK) -> dict[str
 
 
 def status(
-    state: str, kind: str | None = None, msg: str | None = None
+    state: str,
+    kind: str | None = None,
+    msg: str | None = None,
+    *,
+    app: str = "agent",
+    status_id: str = "",
 ) -> dict[str, Any]:
-    record: dict[str, Any] = {"state": state, "app": "agent"}
+    record: dict[str, Any] = {
+        "state": state,
+        "app": app,
+        "effective_app": app,
+        "updated_at": "2026-12-03T16:21:45.123456789Z",
+        "owner": {"pid": 123, "name": "agent"},
+    }
+    if status_id:
+        record["id"] = status_id
     if kind:
         record["kind"] = kind
     if msg:
-        record["msg"] = base64.b64encode(msg.encode()).decode()
-    return ev_block("program_status_changed", {"record": record, "reason": "report"})
+        record["msg"] = msg
+    return ev_block(
+        "program_status_changed",
+        {"id": status_id, "record": record, "reason": "report"},
+    )
 
 
 def exited(code: int = 0) -> dict[str, Any]:
-    return ev_block("child_exited", {"exit_code": code})
+    body: dict[str, Any] = {"exit_code": code}
+    if code:
+        body["error"] = f"exit status {code}"
+    return ev_block("child_exited", body)
 
 
 GOOD_RESULT = {
@@ -251,7 +287,7 @@ class Harness:
         return [json.loads(line) for line in path.read_text().splitlines()]
 
     def sends(self) -> list[str]:
-        return [c["stdin"] for c in self.calls() if c["argv"][:1] == ["send"]]
+        return [c["stdin"][6:-6] for c in self.calls() if c["argv"][:1] == ["send"]]
 
     def answer(self, **fields: Any) -> None:
         token = self.sends()[-1].split("closeout_token: ")[-1].strip()
@@ -378,13 +414,15 @@ def test_submit_sends_prompt_after_ready_with_result_instructions(
     run_index = next(i for i, a in enumerate(argvs) if a[:1] == ["run"])
     send_index = next(i for i, a in enumerate(argvs) if a[:1] == ["send"])
     assert run_index < send_index
-    assert argvs[send_index] == ["send", "-s", SESSION, "-b", BLOCK, "--submit"]
+    assert argvs[send_index] == ["send", "-s", SESSION, "-b", BLOCK]
+    assert argvs[send_index + 1] == ["send-key", "-s", SESSION, "-b", BLOCK, "enter"]
     run = argvs[run_index]
     assert run[run.index("--") + 1 :] == ["claude"]  # no startup prompt argument
     assert "--keep-open" in run and "--focus=false" in run
     assert run[run.index("-c") + 1] == str(h.repo)
     (prompt,) = h.sends()
     assert prompt.startswith("Do the task.")
+    assert 'Use "" for closeout_token until' in prompt
     assert str(h.result) in prompt
     for name in rexw.RESULT_FIELDS:
         assert name in prompt
@@ -466,19 +504,28 @@ def test_worker_result_path(
     assert h.run("finish", "w1", capsys=capsys)[1]["result_valid"]
 
 
+@pytest.mark.parametrize("agent", ["claude", "codex"])
 def test_startup_block_resumes_original_task_once(
-    h: Harness, capsys: pytest.CaptureFixture[str]
+    h: Harness, capsys: pytest.CaptureFixture[str], agent: str
 ) -> None:
-    h.scenario(on_run=[status("blocked", "permission", "Trust this folder?")])
-    code, out = h.run(*h.submit_args(), "--agent", "claude", capsys=capsys)
+    msg = None if agent == "codex" else "trust this folder"
+    key = "startup/trust" if agent == "codex" else ""
+    event = status("blocked", "permission", msg, app=agent, status_id=key)
+    h.scenario(on_run=[event])
+    code, out = h.run(
+        *h.submit_args(), "--agent", agent, "--ready-timeout", "1", capsys=capsys
+    )
     assert code == 0 and out["state"] == "blocked" and not out["prompt_sent"]
-    assert out["blocked_msg"] == "Trust this folder?" and out["block_id"] == BLOCK
+    assert out["blocked_msg"] == msg and out["block_id"] == BLOCK
     assert out["session"] == SESSION and not h.sends()
     h.prompt.unlink()
     resume = ("submit", "--continue", "w1", "--poll", "0.05", "--ready-timeout", "2")
     assert h.run(*resume, capsys=capsys)[1]["state"] == "blocked"
     assert not h.sends()
-    h.feed(status("working"))
+    if agent == "codex":
+        h.feed(ev_block("program_status_removed", {"ids": [key], "reason": "clear"}))
+    else:
+        h.feed(status("working"))
     h.settle_feed()
 
     def ready() -> None:
@@ -764,8 +811,8 @@ def test_closeout_answered_reads_result_status(
     assert out["closeout"] == "answered" and out["status"] == "done"
     assert "Are you done, waiting on input, or not finished?" in h.sends()[1]
     assert "closeout_token: " in h.sends()[1]
-    assert [c["argv"] for c in h.calls() if c["argv"][0] == "send"] == [
-        ["send", "-s", SESSION, "-b", BLOCK, "--submit"]
+    assert [c["argv"] for c in h.calls() if c["argv"][0] == "send-key"] == [
+        ["send-key", "-s", SESSION, "-b", BLOCK, "enter"]
     ] * 2
     assert out["closeout_count"] == 1
 
@@ -907,7 +954,22 @@ def test_finish_missing_result_file(
     assert out["closed"] is True
 
 
-# --- cursor (no status events) ---------------------------------------------------
+# --- cursor ----------------------------------------------------------------------
+
+
+def test_cursor_working_takes_precedence_over_quiet_process(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    h.scenario(
+        on_run=[status("idle", app="grok")],
+        on_send=[{"events": [status("working", msg="Thinking", app="grok")]}],
+    )
+    h.submit(capsys, agent="cursor")
+    h.settle_feed()
+    out = h.run(
+        "wait", "w1", "--timeout", "0.2", "--quiet-window", "0.05", capsys=capsys
+    )[1]
+    assert out["state"] == "working" and out["timed_out"]
 
 
 def test_cursor_falls_back_to_quiet_by_process_facts(
@@ -1032,6 +1094,24 @@ def test_closeout_rejects_previous_result(
     assert out["wait"]["timed_out"] and out["closeout"] == "no_valid_result"
     assert not finish["result_valid"] and finish["result_errors"]
     assert json.loads(h.result.read_text()) == GOOD_RESULT
+
+
+def test_codex_paste_idle_does_not_end_closeout(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    h.scenario(
+        on_run=[status("idle", app="codex")],
+        on_paste=[status("idle", app="codex")],
+        on_send=[{"events": [status("done", app="codex")]}, {}],
+    )
+    h.submit(capsys, agent="codex")
+    h.settle_feed()
+    out = h.run("closeout", "w1", "--timeout", "0.1", capsys=capsys)[1]
+    assert out["wait"]["timed_out"]
+    assert "last tool call" in h.sends()[-1]
+    h.feed(status("working"), status("idle"))
+    h.settle_feed()
+    assert h.run("wait", "w1", "--timeout", "0.1", capsys=capsys)[1]["state"] == "idle"
 
 
 def test_closeout_waits_for_later_write(
@@ -1346,7 +1426,7 @@ def test_finish_reports_question_even_without_keep(
     assert out["state"] == "blocked" and out["blocked_msg"] == "Which file?"
     assert not out["closed"] and not out["result_valid"]
     for call in h.calls():
-        assert call["argv"][0] != "send-key" and call["argv"][:2] != ["block", "close"]
+        assert call["argv"][-1] != "ctrl+c" and call["argv"][:2] != ["block", "close"]
     assert h.run("check", "w1", capsys=capsys)[1]["verdict"] == "blocked"
 
 
@@ -1590,8 +1670,9 @@ def test_replaced_child_is_activity(
 ) -> None:
     table = {100: (1, 0.1, 1), 101: (100, 5.0, 2)}
     monkeypatch.setattr(rexw, "proc_table", lambda: table)
-    h.scenario(pid=100, on_run=[status("idle")])
+    h.scenario(pid=100, foreground={"pid": 101}, on_run=[status("idle")])
     h.submit(capsys)
+    assert set(rexw.load_worker("w1").last_cpu) == {"100:1", "101:2"}
     table[101] = (100, 0.01, 3)
     out = h.run("check", "w1", capsys=capsys)[1]
     assert out["verdict"] == "active" and out["cpu_delta_seconds"] >= 0
@@ -1658,7 +1739,7 @@ def test_invalid_intervals_and_remote_flags(
 def test_block_close_without_exit(
     h: Harness, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    h.scenario(on_run=[status("idle")])
+    h.scenario(on_run=[status("idle")], on_send=[{"events": [status("working")]}])
     h.submit(capsys)
     event = exited()
     event["payload"]["event"] = {"type": "block_closed", "payload": {"block_id": BLOCK}}
@@ -1668,6 +1749,8 @@ def test_block_close_without_exit(
         h.run("wait", "w1", "--timeout", "0.05", capsys=capsys)[1]["state"] == "exited"
     )
     before = h.calls()
+    check = h.run("check", "w1", capsys=capsys)[1]
+    assert check["state"] == check["verdict"] == "exited" and not check["alive"]
     assert h.run("finish", "w1", capsys=capsys)[1]["closed"]
     assert h.calls() == before
 
@@ -1694,9 +1777,11 @@ def test_git_merge_and_preexisting_changes(
 # --- helpers ---------------------------------------------------------------------
 
 
-def test_decode_msg_reports_raw_value() -> None:
-    assert rexw.decode_msg("SGk") == ("Hi", False)
-    assert rexw.decode_msg("not base64!") == ("not base64!", True)
+def test_rex_already_decodes_status_messages() -> None:
+    state = rexw.BlockState()
+    event = status("blocked", "permission", "SGk")
+    rexw.apply_event(state, BLOCK, 1, event["payload"]["event"])
+    assert state.msg == "SGk"
 
 
 def test_unknown_worker_fails_loud(

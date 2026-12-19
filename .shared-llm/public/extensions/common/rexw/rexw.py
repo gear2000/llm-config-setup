@@ -8,12 +8,9 @@ The main agent drives five steps, one subcommand each:
 Commands print one JSON object. Argument errors print usage to stderr.
 
 Rex facts this module relies on (Rex CLI and events reference):
-- Status arrives only as `terminal.program_status_changed` events on
-  `rex events -s SESSION --json`; there is no way to read a status on demand and no
-  replay on subscribe. `submit` therefore starts a recorder (`rexw _record`) BEFORE
-  the block exists; it stamps every event line into `events.jsonl`, and every later
-  step reads state from that log. `rex events` has no block filter, so filtering by
-  block id happens here, in Python.
+- `rex block call program_status` shows current records, not whether a question
+  came after a result or idle came after a send. `submit` records session events
+  before creating the block. Rex does not replay missed events.
 - There is no heartbeat: a hung agent stays `working`. `check` reads process facts.
 - `idle` does not mean done; `closeout` always asks.
 
@@ -23,8 +20,6 @@ State per worker: ${XDG_STATE_HOME:-~/.local/state}/rexw/<label>/
 from __future__ import annotations
 
 import argparse
-import base64
-import binascii
 import json
 import math
 import os
@@ -42,7 +37,7 @@ from pathlib import Path
 from typing import Any
 
 AGENT_COMMANDS = dict(claude="claude", codex="codex", pi="pi", cursor="cursor-agent")
-# Cursor CLI has no evidence of program status (OSC 7501) support.
+# Older Cursor CLIs lack status. The unified cursor-agent reports as grok.
 STATUSLESS_AGENTS = frozenset({"cursor"})
 RESULT_STATUSES = ("done", "waiting_on_input", "not_finished")
 RESULT_LIST_FIELDS = (
@@ -53,7 +48,10 @@ RESULT_LIST_FIELDS = (
     "how_it_was_checked",
 )
 RESULT_FIELDS = ("status", *RESULT_LIST_FIELDS, "closeout_token")
-CLOSEOUT_QUESTION = "Are you done, waiting on input, or not finished? Write the result file and say which."
+CLOSEOUT_QUESTION = (
+    "Are you done, waiting on input, or not finished? Write the result file "
+    "as your last tool call, then say which. Do all checks before writing it."
+)
 CLOSEOUT_CAP = 3
 DEFAULT_WAIT_SECONDS = 100
 MAX_WAIT_SECONDS = 480
@@ -173,9 +171,7 @@ def check_rex() -> dict[str, Any]:
         raise RexwError(
             f"`rex version --json` did not print JSON; {rex} is not Superlogical Rex: {detail}"
         ) from None
-    if not isinstance(info, dict) or not any(
-        key.split("_")[-1] == "version" for key in info
-    ):
+    if not isinstance(info, dict) or not info.get("rex_version"):
         raise RexwError(
             f"`rex version --json` has no version field; not Superlogical Rex: {detail}"
         )
@@ -195,34 +191,19 @@ def rex(*args: str, stdin: str | None = None) -> str:
 
 
 def created_block(reply: str) -> str:
-    block = find_key(json.loads(reply), "block_id")
-    if not isinstance(block, str) or not block:
-        raise RexwError(f"`rex run --json` reply has no block_id: {reply[:300]}")
-    return block
+    match json.loads(reply):
+        case {"block_ids": [str(block)]} if block:
+            return block
+    raise RexwError(f"expected one block in `rex run --json` block_ids: {reply[:300]}")
 
 
 def session_id(target: str | None) -> str:
     # Without an explicit target, inspect resolves REX_BLOCK before REX_SESSION.
     reply = rex("session", "inspect", *([target] if target else []), "--json")
-    session = find_key(json.loads(reply), "session_id")
+    session = json.loads(reply).get("session_id")
     if not isinstance(session, str) or not session:
         raise RexwError("`rex session inspect --json` returned no session_id")
     return session
-
-
-def find_key(value: Any, key: str) -> Any:
-    """Depth-first search for `key` in nested JSON (Rex's reply shapes are not documented)."""
-    if isinstance(value, dict):
-        if key in value:
-            return value[key]
-        value = value.values()
-    elif not isinstance(value, list):
-        return None
-    for item in value:
-        found = find_key(item, key)
-        if found is not None:
-            return found
-    return None
 
 
 # --- recorder --------------------------------------------------------------------
@@ -272,16 +253,14 @@ def start_recorder(session: str, label: str) -> subprocess.Popen[bytes]:
         )
 
 
-def await_subscription(proc: subprocess.Popen[bytes], session: str, label: str) -> None:
-    # A session.view call attaches a client, producing session events even on a
-    # quiet server. Only a delivered event proves the live stream is connected.
+def await_subscription(proc: subprocess.Popen[bytes], label: str) -> None:
+    # Rex 1.0.1 delivers the subscriber's own client_connected event.
     deadline = time.monotonic() + SUBSCRIPTION_SECONDS
     while not events_path(label).with_suffix(".ready").exists():
         if proc.poll() is not None or time.monotonic() >= deadline:
             raise RexwError(
                 f"no Rex event subscription for {label}; check recorder.log"
             )
-        rex("api", "call", "-s", session, "session.view")
         time.sleep(0.1)
 
 
@@ -329,10 +308,11 @@ def stop_recorder(worker: Worker) -> bool:
 
 @dataclass
 class BlockState:
-    state: str | None = None  # root program status; None = no record seen
+    state: str | None = None
+    status_id: str = ""
+    saw_working: bool = False
     kind: str | None = None
     msg: str | None = None
-    msg_raw: bool = False
     status_at: float | None = None  # stamp of the last status event
     exited: bool = False
     exit_code: int | None = None
@@ -351,15 +331,6 @@ class BlockState:
                 blocked_at=self.status_at,
             )
         return {}
-
-
-def decode_msg(raw: str) -> tuple[str, bool]:
-    """Base64-decode a status msg. Returns (text, is_raw); raw is reported, not dropped."""
-    try:
-        padded = raw + "=" * (-len(raw) % 4)
-        return base64.b64decode(padded, validate=True).decode("utf-8"), False
-    except (binascii.Error, UnicodeDecodeError):
-        return raw, True
 
 
 def session_events(
@@ -408,21 +379,22 @@ def apply_event(state: BlockState, block_id: str, at: float | None, inner: Any) 
         state.exited = True
         state.exit_code = body.get("exit_code")
     elif name == "program_status_changed":
-        if body.get("id"):
-            return  # only the root record says what the agent itself is doing
         record = body.get("record") or {}
+        status_id = body.get("id") or ""
+        # Codex reports its trust dialog before the first root status.
+        if status_id and (record.get("app"), status_id) != ("codex", "startup/trust"):
+            return
+        state.status_id = status_id
         state.state = record.get("state")
+        state.saw_working |= state.state == "working"
         state.kind = record.get("kind") if state.state == "blocked" else None
-        msg = record.get("msg")
-        state.msg, state.msg_raw = (
-            decode_msg(msg) if isinstance(msg, str) else (None, False)
-        )
+        state.msg = record.get("msg")  # Rex already decoded the OSC message.
         state.status_at = at
         if state.state == "blocked":
             state.last_blocked_at = at
     elif name == "program_status_removed":
         ids = body.get("ids") or []
-        if not ids or "" in ids or None in ids:
+        if not ids or state.status_id in ids or None in ids:
             state.state, state.kind, state.msg = None, None, None
             state.status_at = at
 
@@ -448,7 +420,7 @@ def block_pid(worker: Worker) -> int:
         raise RexwError(
             f"`rex block call process` did not print JSON: {reply[:300]}"
         ) from None
-    pid = find_key(info, "pid")
+    pid = (info.get("child") or {}).get("pid")
     if not isinstance(pid, int):
         raise RexwError(f"`rex block call process` reply has no pid: {reply[:300]}")
     return pid
@@ -527,11 +499,8 @@ def check_worker(worker: Worker, quiet_window: float = 0) -> dict[str, Any]:
         "recorder_alive": recorder_alive(worker),
         "blocked_at": state.status_at if state.state == "blocked" else None,
     }
-    if state.msg_raw:
-        facts["blocked_msg_encoding"] = "raw (not valid base64)"
     if state.exited or state.closed:
-        facts.update(alive=False, verdict="exited", exit_code=state.exit_code)
-        return facts
+        return {**facts, **state.interruption(), "alive": False, "verdict": "exited"}
     if state.state == "blocked":
         return {**facts, "verdict": "blocked"}
     since = worker.last_check_at
@@ -550,7 +519,7 @@ def check_worker(worker: Worker, quiet_window: float = 0) -> dict[str, Any]:
         files_changed_since_last_check=files_changed,
     )
     if not cpu:
-        facts["verdict"] = "exited"
+        facts.update(state="exited", verdict="exited")
     elif (
         cpu.keys() != previous.keys()
         or cpu_delta >= ACTIVE_CPU_SECONDS
@@ -586,10 +555,12 @@ def wait_settled(
         since = live_state(worker)
         if interrupted := since.interruption():
             return {**interrupted, "timed_out": False}
-        if since.state in ("idle", "done", "error"):
+        # Codex goes from done to idle on paste, before Enter starts the turn.
+        idle = since.state == "idle" and (worker.agent != "codex" or since.saw_working)
+        if idle or since.state in ("done", "error"):
             return {"state": since.state, "timed_out": False}
         step = poll
-        if worker.agent in STATUSLESS_AGENTS:
+        if worker.agent in STATUSLESS_AGENTS and since.state is None:
             until_sample = quiet_window - (time.time() - (worker.last_check_at or 0.0))
             if until_sample <= 0:
                 facts = check_worker(worker, quiet_window)
@@ -611,7 +582,10 @@ def wait_settled(
 
 def send_text(worker: Worker, text: str) -> None:
     require_stream(worker)
-    rex("send", "-s", worker.session, "-b", worker.block_id, "--submit", stdin=text)
+    target = ("-s", worker.session, "-b", worker.block_id)
+    # Send multiline instructions as one bracketed paste, then press Enter.
+    rex("send", *target, stdin=f"\x1b[200~{text}\x1b[201~")
+    rex("send-key", *target, "enter")
 
 
 # --- result file -----------------------------------------------------------------
@@ -627,7 +601,7 @@ def result_instructions(result_path: str) -> str:
         "\n\n---\nWhen you stop, ALWAYS write a JSON result file to this exact path:\n"
         f"{result_path}\n"
         "Do not commit the result file. Rewrite it for EVERY closeout question.\n"
-        "Copy the latest closeout_token value exactly.\n"
+        'Use "" for closeout_token until I send a closeout question. Then copy its token exactly.\n'
         "Use one JSON object with exactly these seven fields:\n"
         f"{json.dumps(shape, indent=2)}\n"
         "- status: one of done, waiting_on_input, not_finished\n"
@@ -842,7 +816,7 @@ def cmd_submit(args: argparse.Namespace) -> dict[str, Any]:
     recorder = start_recorder(session, args.label)
     worker.recorder_pid = recorder.pid
     save_worker(worker)
-    await_subscription(recorder, session, args.label)
+    await_subscription(recorder, args.label)
     require_stream(worker)
     run_args += ["--", AGENT_COMMANDS[args.agent], *agent_args]
     worker.block_id = created_block(rex(*run_args))
