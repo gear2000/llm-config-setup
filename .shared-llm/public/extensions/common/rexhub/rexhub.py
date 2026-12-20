@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""rexw: run one sub-agent worker in a Rex block and get a trustworthy result back.
+"""rexhub: run one sub-agent worker in a Rex block and get a trustworthy result back.
 
 Headless: submit -> wait -> [continue or closeout -> wait] -> finish.
 Interactive: submit -> wait -> check -> closeout -> finish.
@@ -13,7 +13,7 @@ Interactive Rex facts (Rex CLI and events reference):
 - There is no heartbeat: a hung agent stays `working`. `check` reads process facts.
 - `idle` does not mean done; `closeout` always asks.
 
-State per worker: ${XDG_STATE_HOME:-~/.local/state}/rexw/<label>/
+State per worker: ${XDG_STATE_HOME:-~/.local/state}/rexhub/<label>/
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ LABEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
 
 
-class RexwError(Exception):
+class RexhubError(Exception):
     """A failure the main agent must see; printed as {"error": ...}, exit 1."""
 
 
@@ -71,7 +71,7 @@ class CommandTimeout(Exception):
     """Stop the entire command, including any remaining cleanup calls."""
 
 
-class TargetMissing(RexwError):
+class TargetMissing(RexhubError):
     """Rex status 3: the target is missing or ambiguous."""
 
 
@@ -113,12 +113,12 @@ class Worker:
 
 def state_root() -> Path:
     base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
-    return Path(base) / "rexw"
+    return Path(base) / "rexhub"
 
 
 def worker_dir(label: str) -> Path:
     if not LABEL_RE.fullmatch(label):
-        raise RexwError(f"label {label!r} must match {LABEL_RE.pattern}")
+        raise RexhubError(f"label {label!r} must match {LABEL_RE.pattern}")
     return state_root() / label
 
 
@@ -127,8 +127,8 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
         return cmd_ls(args)
     server = os.environ.get("REX_SERVER")
     if server and not server.startswith(("/", "unix:/")):
-        raise RexwError(
-            "rexw needs local /proc; REX_SERVER must be a local Unix socket or unset"
+        raise RexhubError(
+            "rexhub needs local /proc; REX_SERVER must be a local Unix socket or unset"
         )
     return args.func(args)
 
@@ -136,7 +136,7 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
 def load_worker(label: str) -> Worker:
     path = worker_dir(label) / "worker.json"
     if not path.is_file():
-        raise RexwError(f"no worker {label!r}: {path} does not exist")
+        raise RexhubError(f"no worker {label!r}: {path} does not exist")
     return Worker(**json.loads(path.read_text()))
 
 
@@ -157,7 +157,7 @@ def events_path(label: str) -> Path:
 def rex_bin() -> str:
     found = shutil.which("rex")
     if found is None:
-        raise RexwError(
+        raise RexhubError(
             "rex not found on PATH; install Superlogical Rex (the owner's dotfiles do this)"
         )
     return found
@@ -173,17 +173,17 @@ def check_rex() -> dict[str, Any]:
     proc = subprocess.run([rex, "version", "--json"], capture_output=True, text=True)
     detail = (proc.stdout + proc.stderr).strip()[:300]
     if proc.returncode != 0:
-        raise RexwError(
+        raise RexhubError(
             f"`rex version --json` failed; {rex} is not Superlogical Rex: {detail}"
         )
     try:
         info = json.loads(proc.stdout)
     except json.JSONDecodeError:
-        raise RexwError(
+        raise RexhubError(
             f"`rex version --json` did not print JSON; {rex} is not Superlogical Rex: {detail}"
         ) from None
     if not isinstance(info, dict) or not info.get("rex_version"):
-        raise RexwError(
+        raise RexhubError(
             f"`rex version --json` has no version field; not Superlogical Rex: {detail}"
         )
     return info
@@ -194,7 +194,7 @@ def rex(*args: str, stdin: str | None = None) -> str:
         [rex_bin(), *args], input=stdin, capture_output=True, text=True
     )
     if proc.returncode != 0:
-        error = TargetMissing if proc.returncode == 3 else RexwError
+        error = TargetMissing if proc.returncode == 3 else RexhubError
         raise error(
             f"`rex {' '.join(args)}` exited {proc.returncode}: {proc.stderr.strip()[:500]}"
         )
@@ -205,7 +205,7 @@ def created_block(reply: str) -> str:
     match json.loads(reply):
         case {"block_ids": [str(block)]} if block:
             return block
-    raise RexwError(f"expected one block in `rex run --json` block_ids: {reply[:300]}")
+    raise RexhubError(f"expected one block in `rex run --json` block_ids: {reply[:300]}")
 
 
 def session_id(target: str | None) -> str:
@@ -213,7 +213,7 @@ def session_id(target: str | None) -> str:
     reply = rex("session", "inspect", *([target] if target else []), "--json")
     session = json.loads(reply).get("session_id")
     if not isinstance(session, str) or not session:
-        raise RexwError("`rex session inspect --json` returned no session_id")
+        raise RexhubError("`rex session inspect --json` returned no session_id")
     return session
 
 
@@ -221,7 +221,7 @@ def session_id(target: str | None) -> str:
 
 
 def record(session: str, out: Path) -> int:
-    """Body of `rexw _record`: stamp every `rex events` line into `out`."""
+    """Body of `rexhub _record`: stamp every `rex events` line into `out`."""
     proc = subprocess.Popen(
         [rex_bin(), "events", "-s", session, "--json"],
         stdout=subprocess.PIPE,
@@ -269,7 +269,7 @@ def await_subscription(proc: subprocess.Popen[bytes], label: str) -> None:
     deadline = time.monotonic() + SUBSCRIPTION_SECONDS
     while not events_path(label).with_suffix(".ready").exists():
         if proc.poll() is not None or time.monotonic() >= deadline:
-            raise RexwError(
+            raise RexhubError(
                 f"no Rex event subscription for {label}; check recorder.log"
             )
         time.sleep(0.1)
@@ -302,7 +302,7 @@ def subscribe(worker: Worker) -> None:
     save_worker(worker)
     await_subscription(recorder, worker.label)
     if not stream_alive(worker):
-        raise RexwError("Rex event stream disconnected before send")
+        raise RexhubError("Rex event stream disconnected before send")
 
 
 def stop_recorder(worker: Worker) -> bool:
@@ -382,7 +382,7 @@ def read_state(worker: Worker) -> BlockState:
     # Sample the whole terminal tree, not just the current foreground job.
     pid = (process.get("child") or process.get("foreground") or {}).get("pid")
     if not isinstance(pid, int):
-        raise RexwError(f"`rex block call process` reply has no pid: {process}")
+        raise RexhubError(f"`rex block call process` reply has no pid: {process}")
     by_id = {r.get("id", ""): r for r in records}
     root = by_id.get("")
     if not root and not worker.prompt_sent and worker.agent == "codex":
@@ -405,7 +405,7 @@ def live_state(worker: Worker) -> BlockState:
     if worker.finished:
         return BlockState(closed=True)
     if not worker.prompt_sent:
-        raise RexwError("submit incomplete: task delivery unconfirmed")
+        raise RexhubError("submit incomplete: task delivery unconfirmed")
     return read_state(worker)
 
 
@@ -415,7 +415,7 @@ def live_state(worker: Worker) -> BlockState:
 def proc_table() -> dict[int, tuple[int, float, int]]:
     """pid -> (ppid, cpu seconds, start ticks) for each readable process."""
     if not Path("/proc/self/stat").exists():
-        raise RexwError("process facts need Linux /proc")
+        raise RexhubError("process facts need Linux /proc")
     ticks = os.sysconf("SC_CLK_TCK")
     table: dict[int, tuple[int, float, int]] = {}
     for entry in Path("/proc").iterdir():
@@ -671,7 +671,7 @@ def validate_result(
 def git(cwd: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     proc = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True)
     if check and proc.returncode != 0:
-        raise RexwError(
+        raise RexhubError(
             f"`git {' '.join(args)}` failed in {cwd}: {proc.stderr.strip()}"
         )
     return proc
@@ -684,13 +684,13 @@ def git_head(cwd: str) -> str | None:
     if head.returncode == 1:  # unborn branch
         return None
     if head.returncode:
-        raise RexwError(f"cannot read git HEAD in {cwd}: {head.stderr.strip()}")
+        raise RexhubError(f"cannot read git HEAD in {cwd}: {head.stderr.strip()}")
     return head.stdout.strip()
 
 
 def changed_files(cwd: str, start_head: str) -> set[str]:
     """Repo-root-relative paths changed since start_head: commits, tree, untracked."""
-    paths = (":/", ":(exclude).rexw")
+    paths = (":/", ":(exclude).rexhub")
     tracked = git(cwd, "diff", "--name-only", "-z", start_head, "--", *paths).stdout
     untracked = git(
         cwd, "ls-files", "-z", "--others", "--exclude-standard", "--full-name", *paths
@@ -733,7 +733,7 @@ def claimed_files(
             continue
         path = Path(claim) if Path(claim).is_absolute() else Path(cwd) / claim
         covered.add(os.path.relpath(os.path.abspath(path), top))
-    results = Path(cwd) / ".rexw"
+    results = Path(cwd) / ".rexhub"
     return {p for p in covered if not (top / p).is_relative_to(results)}, empty
 
 
@@ -766,7 +766,7 @@ def turn_limit(value: str) -> int:
 
 
 def check_options(worker: Worker) -> None:
-    # Keep the prompt, session, tools, output protocol and permissions under rexw control.
+    # Keep the prompt, session, tools, output protocol and permissions under rexhub control.
     allowed = {
         "claude": {"--model", "--effort"},
         "codex": {"--model", "-m"},
@@ -782,7 +782,7 @@ def check_options(worker: Worker) -> None:
         ):
             continue
         if name not in allowed or not value or value.startswith("-"):
-            raise RexwError(
+            raise RexhubError(
                 f"unsupported headless option {name!r}; pass only model and effort options"
             )
 
@@ -814,7 +814,7 @@ def turn_command(worker: Worker) -> list[str]:
             home = Path(os.getenv("PI_CODING_AGENT_DIR", Path.home() / ".pi/agent"))
             sessions = (
                 Path(os.getenv("PI_CODING_AGENT_SESSION_DIR", home / "sessions"))
-                / "rexw"
+                / "rexhub"
             )
             sessions.mkdir(mode=0o700, parents=True, exist_ok=True)
             worker.session_file = str(
@@ -838,7 +838,7 @@ def turn_command(worker: Worker) -> list[str]:
 def verify_session(worker: Worker) -> None:
     sid = worker.session_id
     if not sid or not re.fullmatch(r"[0-9a-fA-F-]+", sid):
-        raise RexwError("no saved session ID; prompt NOT sent")
+        raise RexhubError("no saved session ID; prompt NOT sent")
     if worker.agent == "pi":
         paths = [Path(worker.session_file or "")]
     elif worker.agent == "claude":
@@ -863,7 +863,7 @@ def verify_session(worker: Worker) -> None:
                 for line in stream
             ):
                 return
-    raise RexwError(
+    raise RexhubError(
         f"missing or mismatched {worker.agent} history for {sid}; prompt NOT sent"
     )
 
@@ -1023,10 +1023,10 @@ def start_turn(
     directory = worker_dir(worker.label).absolute()
     if worker.turn:
         if worker.exit_code is None:
-            raise RexwError("turn still running or delivery uncertain; prompt NOT sent")
+            raise RexhubError("turn still running or delivery uncertain; prompt NOT sent")
         state = read_state(worker)
         if state.interruption():
-            raise RexwError("worker block has exited; prompt NOT sent")
+            raise RexhubError("worker block has exited; prompt NOT sent")
         verify_session(worker)
     worker.turn += 1
     worker.limit = limit or worker.limit
@@ -1069,7 +1069,7 @@ def start_turn(
 def cmd_continue(args: argparse.Namespace) -> dict[str, Any]:
     worker = load_worker(args.label)
     if worker.mode != "headless":
-        raise RexwError("continue requires a headless worker")
+        raise RexhubError("continue requires a headless worker")
     return start_turn(
         worker, Path(args.prompt_file).read_text(encoding="utf-8"), args.limit
     )
@@ -1124,7 +1124,7 @@ def stop_turn(worker: Worker) -> Worker:
     # escalates TERM to KILL after 10s. Let _turn reap it and save the exit.
     pid = worker.turn_pid
     if not pid:
-        raise RexwError("turn PID not yet known; check before retrying finish --force")
+        raise RexhubError("turn PID not yet known; check before retrying finish --force")
     deadline = time.monotonic() + 15
     sig = signal.SIGTERM
     while time.monotonic() < deadline:
@@ -1135,7 +1135,7 @@ def stop_turn(worker: Worker) -> Worker:
                 return worker
         sig = 0  # probe only
         time.sleep(0.1)
-    raise RexwError(f"cannot confirm turn {pid} stopped; block left open")
+    raise RexhubError(f"cannot confirm turn {pid} stopped; block left open")
 
 
 # --- subcommands -----------------------------------------------------------------
@@ -1146,12 +1146,12 @@ def cmd_submit(args: argparse.Namespace) -> dict[str, Any]:
     if args.resume:
         worker = load_worker(args.resume)
         if worker.finished or worker.prompt_sent or worker.pending_prompt is None:
-            raise RexwError(f"no pending startup dialog for {args.resume!r}")
+            raise RexhubError(f"no pending startup dialog for {args.resume!r}")
         return deliver(worker, worker.pending_prompt, args)
     if not (
         args.session or os.environ.get("REX_SESSION") or os.environ.get("REX_BLOCK")
     ):
-        raise RexwError(
+        raise RexhubError(
             "no Rex session: pass --session or run inside Rex (REX_SESSION/REX_BLOCK)"
         )
     anchor = None if args.session else os.environ.get("REX_BLOCK")
@@ -1164,19 +1164,19 @@ def cmd_submit(args: argparse.Namespace) -> dict[str, Any]:
         session = session_id(None)
     cwd = str(Path(args.cwd).resolve())
     if not Path(cwd).is_dir():
-        raise RexwError(f"--cwd {cwd} is not a directory")
+        raise RexhubError(f"--cwd {cwd} is not a directory")
     if not Path(args.prompt_file).is_file():
-        raise RexwError(f"--prompt-file {args.prompt_file} does not exist")
+        raise RexhubError(f"--prompt-file {args.prompt_file} does not exist")
     prompt = Path(args.prompt_file).read_text(encoding="utf-8")
     directory = worker_dir(args.label)
     if (directory / "worker.json").exists() and not load_worker(args.label).finished:
-        raise RexwError(f"worker {args.label!r} is already open; choose another label")
+        raise RexhubError(f"worker {args.label!r} is already open; choose another label")
     start_head = git_head(cwd)
-    result = Path(cwd) / ".rexw" / args.label / "result.json"
+    result = Path(cwd) / ".rexhub" / args.label / "result.json"
     if args.result:
         result = (Path(cwd) / args.result).resolve()
         if result.is_relative_to(state_root().resolve()):
-            raise RexwError("--result must be outside rexw state")
+            raise RexhubError("--result must be outside rexhub state")
     if directory.exists():
         shutil.rmtree(directory)
     directory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -1207,7 +1207,7 @@ def cmd_submit(args: argparse.Namespace) -> dict[str, Any]:
     )
     if worker.mode == "headless":
         if args.agent == "cursor":
-            raise RexwError("cursor requires --mode interactive")
+            raise RexhubError("cursor requires --mode interactive")
         check_options(worker)
         run_args += ["--env", "HISTFILE=/dev/null", "--", "bash"]
         run_args += ["--noprofile", "--norc", "--noediting", "-i"]
@@ -1238,7 +1238,7 @@ def deliver(worker: Worker, prompt: str, args: argparse.Namespace) -> dict[str, 
         worker.agent in STATUSLESS_AGENTS and not args.resume and state.state is None
     )
     if state.state != "idle" and not settled:
-        raise RexwError(f"{worker.agent} not ready ({state.state}); prompt NOT sent")
+        raise RexhubError(f"{worker.agent} not ready ({state.state}); prompt NOT sent")
     if worker.pending_prompt is not None:
         worker.pending_prompt = None
         save_worker(worker)
@@ -1255,9 +1255,9 @@ def deliver(worker: Worker, prompt: str, args: argparse.Namespace) -> dict[str, 
 def startup_state(worker: Worker) -> BlockState:
     state = read_state(worker)
     if state.exited or state.closed:
-        raise RexwError(f"{state.interruption()}; prompt NOT sent")
+        raise RexhubError(f"{state.interruption()}; prompt NOT sent")
     if state.state == "error":
-        raise RexwError(f"{worker.agent} startup error: {state.msg}; prompt NOT sent")
+        raise RexhubError(f"{worker.agent} startup error: {state.msg}; prompt NOT sent")
     return state
 
 
@@ -1272,7 +1272,7 @@ def wait_ready(worker: Worker, timeout: float, settle: float, poll: float) -> st
         if state.state in ("idle", "blocked"):
             return state.state
         if time.time() >= deadline:
-            raise RexwError(
+            raise RexhubError(
                 f"{worker.agent} did not report ready within {timeout}s; prompt NOT sent"
             )
         time.sleep(poll)
@@ -1350,7 +1350,7 @@ def cmd_closeout(args: argparse.Namespace) -> dict[str, Any]:
             send_text(
                 worker, f"{CLOSEOUT_QUESTION}\ncloseout_token: {worker.closeout_token}"
             )
-        except (RexwError, OSError):
+        except (RexhubError, OSError):
             save_worker(previous)
             raise
         settled = wait_settled(worker, args)
@@ -1373,7 +1373,7 @@ def unanswered(worker: Worker) -> str:
 
 
 COMMAND_ERRORS = (
-    RexwError,
+    RexhubError,
     OSError,
     ValueError,
     RecursionError,
@@ -1479,7 +1479,7 @@ def wait_timeout(value: str) -> float:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="rexw", description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(prog="rexhub", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
     submit = sub.add_parser("submit", help="start a worker and send it the task")

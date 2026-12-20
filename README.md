@@ -23,15 +23,15 @@ The worker always writes a result file: status, what was done, what was changed,
 
 Known limits carried into the Rex work:
 
-- `rexw` needs a local Rex server because it reads process activity from `/proc`.
+- `rexhub` needs a local Rex server because it reads process activity from `/proc`.
 - Rex has no command to read a status on demand. If the `rex events` stream ends, the worker's state is unknown.
 - Rex has no heartbeat, so a hung worker stays `working`. The check step is still needed.
 - `idle` still does not mean the job is finished. The close-out question is still needed.
-- Cursor CLI does not report status. `rexw` checks process activity and file changes instead.
+- Cursor CLI does not report status. `rexhub` checks process activity and file changes instead.
 
 The Herdr hub code under `.shared-llm/public/extensions/common/upagent/` stays in place, unchanged, until the Rex flow is proven.
 
-**Built so far.** The five steps are one tool, `rexw`. Run `~/.shared-llm/generated/extensions/common/rexw/rexw.py <subcommand>` directly. `just update` installs that executable when `global:` lists at least one harness and `extensions/common/rexw` is not excluded. The `rex-worker` skill covers startup dialogs, repeated 100-second waits and result checks. Workers write `.rexw/<label>/result.json` in their worktree by default. See [`docs/REX-WORKER.md`](docs/REX-WORKER.md) for setup and limits. Offline tests pass; the live drill against a real Rex session is still pending.
+**Built so far.** The five steps are one tool, `rexhub`. Run `~/.shared-llm/generated/extensions/common/rexhub/rexhub.py <subcommand>` directly. `just update` installs that executable when `global:` lists at least one harness and `extensions/common/rexhub` is not excluded. The `rexhub` skill covers startup dialogs, repeated 100-second waits and result checks. Workers write `.rexhub/<label>/result.json` in their worktree by default. See [`docs/REXHUB.md`](docs/REXHUB.md) for setup and limits. Offline tests pass; the live drill against a real Rex session is still pending.
 
 ## License
 
@@ -463,7 +463,7 @@ Routed slash-command skills — `do-*` symlinks to Pi only, `cc-*` stays Claude-
 | `pr-tests` | Map a pinned PR's behavior to real entry points and meaningful assertions. Distinguish static… |
 | `qa` | Interactive QA session where the user reports bugs conversationally. Clarifies, explores for… |
 | `refactor-safe` | Refactor existing code without changing behavior: characterize the unchanged implementation first,… |
-| `rex-worker` | Delegate one bounded task to one sub-agent (Claude Code, Codex, Pi or Cursor) in a Rex block with… |
+| `rexhub` | Delegate one bounded task to one sub-agent (Claude Code, Codex, Pi or Cursor) in a Rex block with… |
 | `security` | Generic security best practices. Use when implementing auth flows, secrets management, IAM… |
 | `tui-control` | Internal TUI plan controller for a checked plan.md and route.yaml under HERDR_ENV=1. Runs phase… |
 | `unslop` | Cut AI tells from any writing and add human voice. Apply to every user-facing document, report,… |

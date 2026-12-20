@@ -2609,7 +2609,7 @@ def manifest_path() -> Path:
 
 GENERATED_MARKER = "/.shared-llm/generated/"
 
-REXW_REL = "extensions/common/rexw/rexw.py"
+REXHUB_REL = "extensions/common/rexhub/rexhub.py"
 
 LOCK_PATH_REL = ".shared-llm/.global.lock"
 
@@ -2636,7 +2636,7 @@ GENERATED_FILES = (
     "claude/statusline.sh",
     "extensions/common/upagent/offerings.yaml",
     "herdr-config.toml",
-    REXW_REL,
+    REXHUB_REL,
 )
 
 
@@ -4302,10 +4302,10 @@ def do_home_runtime(
     kit_shared = kit / ".shared-llm" / PUBLIC_DIR
     staging = kit / "examples"
     exclude = cfg.get("exclude", [])
-    rexw = kit_shared / REXW_REL
-    if rexw.is_file() and not _is_excluded(rexw, kit_shared, exclude):
-        generated = generated_root() / REXW_REL
-        _sync_generated_file(rexw, generated)
+    rexhub = kit_shared / REXHUB_REL
+    if rexhub.is_file() and not _is_excluded(rexhub, kit_shared, exclude):
+        generated = generated_root() / REXHUB_REL
+        _sync_generated_file(rexhub, generated)
         manifest.mark_generated(generated)
     log.always(
         f"home-runtime: {', '.join(wanted)}"

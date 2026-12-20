@@ -1,0 +1,6 @@
+type: skill
+name: rexhub
+description: .shared-llm/public/layers/slash-commands/common/common/rexhub/description.md
+inputs:
+  - .shared-llm/public/layers/slash-commands/common/common/rexhub/command.md
+output: .claude/skills/rexhub/SKILL.md

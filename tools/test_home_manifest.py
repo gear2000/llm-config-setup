@@ -1797,18 +1797,18 @@ def test_a_full_update_finishes_the_interrupted_handback(
     }
 
 
-# --- rexw runs directly from the generated tree ------------------------------
+# --- rexhub runs directly from the generated tree ------------------------------
 
 
 @pytest.mark.parametrize("harness", ["cc", "pi", "codex", "cursor"])
-def test_rexw_deploys_for_any_global_harness(tmp_path: Path, harness: str) -> None:
+def test_rexhub_deploys_for_any_global_harness(tmp_path: Path, harness: str) -> None:
     m = _load()
     _patch_home(m, tmp_path / "home")
     _kit_copy(m, tmp_path)
 
     m.do_global_flow(_cfg(m, [harness]), _quiet(m))
 
-    generated = m.generated_root() / "extensions/common/rexw/rexw.py"
+    generated = m.generated_root() / "extensions/common/rexhub/rexhub.py"
     assert generated.is_file() and not generated.is_symlink()
     assert not (m.HOME / ".local/bin").exists()
     assert not any(meta.get("source") == str(generated) for meta in _paths(m).values())
@@ -1822,14 +1822,14 @@ def test_rexw_deploys_for_any_global_harness(tmp_path: Path, harness: str) -> No
     assert "submit" in proc.stdout
 
 
-def test_rexw_refreshes_and_retires_the_generated_copy(tmp_path: Path) -> None:
+def test_rexhub_refreshes_and_retires_the_generated_copy(tmp_path: Path) -> None:
     m = _load()
     _patch_home(m, tmp_path / "home")
     kit = _kit_copy(m, tmp_path)
     cfg = _cfg(m, ["cc"])
     m.do_global_flow(cfg, _quiet(m))
-    generated = m.generated_root() / "extensions/common/rexw/rexw.py"
-    source = kit / ".shared-llm/public/extensions/common/rexw/rexw.py"
+    generated = m.generated_root() / "extensions/common/rexhub/rexhub.py"
+    source = kit / ".shared-llm/public/extensions/common/rexhub/rexhub.py"
     assert generated.read_bytes() == source.read_bytes()
     source.write_text("#!/usr/bin/env python3\nprint('updated')\n")
     generated.chmod(0o644)
@@ -1842,20 +1842,20 @@ def test_rexw_refreshes_and_retires_the_generated_copy(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("installed", [False, True])
-def test_rexw_exclude_skips_and_retires_the_deployment(
+def test_rexhub_exclude_skips_and_retires_the_deployment(
     tmp_path: Path, installed: bool
 ) -> None:
     m = _load()
     home = tmp_path / "home"
     _patch_home(m, home)
     _kit_copy(m, tmp_path)
-    generated = m.generated_root() / "extensions/common/rexw/rexw.py"
+    generated = m.generated_root() / "extensions/common/rexhub/rexhub.py"
     if installed:
         m.do_global_flow(_cfg(m, ["cc"]), _quiet(m))
         assert generated.is_file()
 
     m.do_global_flow(
-        {**_cfg(m, ["cc"]), "exclude": ["extensions/common/rexw"]}, _quiet(m)
+        {**_cfg(m, ["cc"]), "exclude": ["extensions/common/rexhub"]}, _quiet(m)
     )
 
     assert not generated.exists()
