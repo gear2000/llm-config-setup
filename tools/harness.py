@@ -2610,6 +2610,7 @@ def manifest_path() -> Path:
 GENERATED_MARKER = "/.shared-llm/generated/"
 
 REXHUB_REL = "extensions/common/rexhub/rexhub.py"
+HUB_CORE_REL = "extensions/common/hubcore.py"
 
 LOCK_PATH_REL = ".shared-llm/.global.lock"
 
@@ -2637,6 +2638,7 @@ GENERATED_FILES = (
     "extensions/common/upagent/offerings.yaml",
     "herdr-config.toml",
     REXHUB_REL,
+    HUB_CORE_REL,
 )
 
 
@@ -4302,11 +4304,17 @@ def do_home_runtime(
     kit_shared = kit / ".shared-llm" / PUBLIC_DIR
     staging = kit / "examples"
     exclude = cfg.get("exclude", [])
-    rexhub = kit_shared / REXHUB_REL
-    if rexhub.is_file() and not _is_excluded(rexhub, kit_shared, exclude):
-        generated = generated_root() / REXHUB_REL
-        _sync_generated_file(rexhub, generated)
-        manifest.mark_generated(generated)
+    hubs = [
+        rel for rel in (REXHUB_REL,)
+        if (kit_shared / rel).is_file() and not _is_excluded(kit_shared / rel, kit_shared, exclude)
+    ]
+    if hubs:
+        if _is_excluded(kit_shared / HUB_CORE_REL, kit_shared, exclude):
+            raise ValueError("enabled hub requires " + HUB_CORE_REL)
+        for rel in (HUB_CORE_REL, *hubs):
+            generated = generated_root() / rel
+            _sync_generated_file(kit_shared / rel, generated)
+            manifest.mark_generated(generated)
     log.always(
         f"home-runtime: {', '.join(wanted)}"
         + (f"  (exclude: {', '.join(exclude)})" if exclude else "")

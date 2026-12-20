@@ -1947,6 +1947,7 @@ def test_disabling_a_harness_retires_its_whole_generated_pieces(
         gen / "pi/themes",
         gen / "herdr-config.toml",
         gen / "extensions/common/rexhub/rexhub.py",
+        gen / "extensions/common/hubcore.py",
     ]
     assert all(p.exists() for p in pieces), "baseline: every whole piece deployed"
 
