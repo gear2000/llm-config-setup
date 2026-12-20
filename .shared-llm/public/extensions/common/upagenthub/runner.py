@@ -25,6 +25,11 @@ class Worker(core.Worker):
     runner_birth: int = 0
     child_birth: int = 0
     survivors: tuple[int, ...] = ()
+    binary: str = ""
+    delivery: str = "unsent"
+    baseline: int = 0
+    work_seq: int = 0
+    event_offset: int = 0
 
 
 def load(directory: Path) -> Worker:
@@ -40,6 +45,22 @@ def save(directory: Path, worker: Worker) -> None:
     tmp = directory / "worker.tmp"
     tmp.write_text(json.dumps(asdict(worker), indent=2) + "\n")
     tmp.replace(directory / "worker.json")
+
+
+def cleanup_error(worker: Worker) -> dict | None:
+    if worker.exit_code is None and worker.turn_pid:
+        try:
+            live = birth(worker.turn_pid) == worker.child_birth
+        except (FileNotFoundError, ProcessLookupError):
+            live = False  # child already gone
+        if live:
+            return {
+                "error": "child still running after runner loss",
+                "survivors": [worker.turn_pid],
+            }
+    if worker.survivors:
+        return {"error": "cleanup incomplete", "survivors": list(worker.survivors)}
+    return None
 
 
 def check_cursor() -> None:
@@ -206,6 +227,15 @@ def run(directory: Path, turn: int) -> int:
     worker.runner = os.getpid()
     worker.runner_birth = birth(worker.runner)
     with (directory / f"turn-{turn}.log").open("x", buffering=1) as log:
+        if worker.mode == "interactive":
+            import visible
+
+            try:
+                return visible.run(directory, worker, log)
+            except (core.HubError, OSError, ValueError, subprocess.TimeoutExpired):
+                if not visible.live_file(directory, worker).exists():
+                    print("launch failed", file=log)
+                raise
         save(directory, worker)
         # The pane and caller may have different PATHs or provider profiles.
         try:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one headless worker in a dedicated Herdr preview pane."""
+"""Run one worker in a dedicated Herdr preview pane."""
 
 from __future__ import annotations
 
@@ -16,8 +16,9 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import hubcore as core
-from preview import Preview, birth, endpoint
-from runner import Worker, check_cursor, load, run, save
+import visible
+from preview import Preview, endpoint
+from runner import Worker, check_cursor, cleanup_error, load, run, save
 
 RESULT_DIR = ".upagenthub"
 SAMPLE_SECONDS = 10
@@ -38,6 +39,8 @@ def submit(server: Preview, args: argparse.Namespace) -> dict:
     cwd = args.cwd.resolve(strict=True)
     if not cwd.is_dir():
         raise core.HubError("--cwd must be a directory")
+    if args.agent == "agy" and args.mode == "interactive":
+        raise core.HubError("agy supports only headless mode")
     if args.agent == "agy" and not args.enable_agy:
         raise core.HubError("agy is untested; pass --enable-agy to opt in")
     if args.agent == "cursor":
@@ -83,7 +86,15 @@ def submit(server: Preview, args: argparse.Namespace) -> dict:
         raise
     with (directory / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        return start(server, directory, worker, text, args.limit)
+        return start(
+            server,
+            directory,
+            worker,
+            text,
+            args.limit,
+            mode=args.mode,
+            ready=args.ready_timeout,
+        )
 
 
 def start(
@@ -94,7 +105,11 @@ def start(
     limit: int | None,
     *,
     closeout: bool = False,
+    mode: str = "headless",
+    ready: float = 15,
 ) -> dict:
+    if worker.mode == "interactive":
+        visible.sync(directory, worker)
     if (
         worker.finished
         or worker.survivors
@@ -108,13 +123,29 @@ def start(
         if worker.agent == "cursor":
             check_cursor()
         core.verify_session(worker, strict=True)
-    text = core.prepare_turn(worker, text, limit, closeout)
+    worker.mode = mode
+    if mode == "interactive":
+        visible.prepare(worker)
+        worker.binary = server.binary
+        worker.delivery = "unsent"
+        worker.prompt_sent = False
+        worker.event_offset = worker.baseline = worker.work_seq = 0
+        worker.closeout_count = 0
+        worker.closeout_token = None
+        worker.exit_code = worker.turn_pid = worker.turn_error = None
+        worker.pending_prompt = text + core.result_instructions(worker.result_path)
+        worker.turn += 1
+        server.call("pane.focus", pane_id=worker.target.pane)
+    else:
+        worker.pending_prompt = None
+        text = core.prepare_turn(worker, text, limit, closeout)
     worker.runner = worker.runner_birth = worker.child_birth = 0
     worker.block_id = worker.target.pane
     if worker.agent == "agy":
         text = json.dumps({"event": "user", "message": {"content": text}}) + "\n"
-    with (directory / "stdin").open("x") as prompt:
-        prompt.write(text)
+    if mode == "headless":
+        with (directory / "stdin").open("x") as prompt:
+            prompt.write(text)
     save(directory, worker)
     server.launch(
         worker.target,
@@ -126,7 +157,10 @@ def start(
             str(worker.turn),
         ],
     )
-    return core.submission(worker, directory)
+    out = core.submission(worker, directory)
+    if mode == "interactive":
+        out.update(visible.deliver(server, directory, worker, ready))
+    return out
 
 
 def observe(
@@ -210,7 +244,15 @@ def sample(directory: Path, worker: Worker, cpu: dict[str, float], now: float) -
 
 
 def check(server: Preview, directory: Path, worker: Worker) -> dict:
-    facts, info = observe(server, directory, worker)
+    interactive = worker.mode == "interactive"
+    if interactive:
+        facts = visible.inspect(server, directory, worker)
+        verdict = {"idle": "quiet", "working": "active"}.get(
+            facts["state"], facts["state"]
+        )
+    else:
+        facts, info = observe(server, directory, worker)
+        verdict = "quiet" if info else "exited"
     running = facts["state"] == "working"
     cpu = {}
     if running and worker.turn_pid:
@@ -218,12 +260,14 @@ def check(server: Preview, directory: Path, worker: Worker) -> dict:
         child = table.get(worker.turn_pid)
         if child and child[2] == worker.child_birth and child[0] == worker.runner:
             cpu = core.tree_facts(worker.turn_pid, table)
-    verdict = "quiet" if info else "exited"
     if facts["state"] in ("blocked", "exited"):
         verdict = facts["state"]
+    if not running:
         (directory / f"turn-{worker.turn}.sample").unlink(missing_ok=True)
     facts.update(
-        alive=bool(cpu),
+        alive=bool(worker.turn_pid and facts["state"] != "exited")
+        if interactive
+        else bool(cpu),
         descendants=max(0, len(cpu) - 1),
         cpu_seconds=round(sum(cpu.values()), 3),
         verdict=verdict,
@@ -274,21 +318,8 @@ def finish(
     worker = load(directory)
     if forced:
         out.update(forced=True, survivors=list(worker.survivors))
-    if worker.exit_code is None and worker.turn_pid:
-        try:
-            live = birth(worker.turn_pid) == worker.child_birth
-        except (FileNotFoundError, ProcessLookupError):
-            live = False  # child already gone
-        if live:
-            return out | {
-                "error": "child still running after runner loss",
-                "survivors": [worker.turn_pid],
-            }
-    if worker.survivors:
-        return out | {
-            "error": "cleanup incomplete",
-            "survivors": list(worker.survivors),
-        }
+    if error := cleanup_error(worker):
+        return out | error
     out["diff"] = core.diff_report(worker, out["result"], RESULT_DIR)
     if not out["result_valid"] and info:
         screen = directory / "screen.txt"
@@ -312,21 +343,38 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
             ]
         }
     server = Preview(args.herdr_bin, endpoint(args.socket, args.session))
-    if args.command == "submit":
+    if args.command == "submit" and not args.resume:
         return submit(server, args)
     directory = directory_for(args.label)
     if args.command == "wait":
+        worker = load(directory)
+        if worker.mode == "interactive":
+            return visible.wait(server, directory, worker, args.timeout, args.poll)
         return wait(server, directory, args.timeout, args.poll)
     with (directory / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         worker = load(directory)
         if args.command == "continue":
             return start(
-                server, directory, worker, args.prompt_file.read_text(), args.limit
+                server,
+                directory,
+                worker,
+                args.prompt_file.read_text(),
+                args.limit,
+                mode=args.mode,
+                ready=args.ready_timeout,
             )
+        if args.command == "submit":
+            return visible.deliver(server, directory, worker, args.ready_timeout)
         if args.command == "check":
             return check(server, directory, worker)
+        if worker.mode == "interactive":
+            if args.command == "finish":
+                return visible.finish(server, directory, worker, args)
+            return visible.closeout(server, directory, worker, args)
         if args.command == "finish":
+            if args.stop:
+                raise core.HubError("--keep --stop requires a visible worker")
             return finish(server, directory, worker, args)
         facts, _ = observe(server, directory, worker)
 
@@ -350,11 +398,12 @@ def parse(argv: list[str]) -> argparse.Namespace:
         target.add_argument("--socket")
         target.add_argument("--session")
         if name == "submit":
-            cmd.add_argument("--label", required=True)
+            labels = cmd.add_mutually_exclusive_group(required=True)
+            labels.add_argument("--label")
+            labels.add_argument("--continue", dest="resume")
             cmd.add_argument("--pane", default=os.getenv("UPAGENTHUB_PANE", ""))
             cmd.add_argument(
                 "--agent",
-                required=True,
                 choices=("claude", "codex", "pi", "cursor", "agy"),
             )
             cmd.add_argument(
@@ -362,15 +411,18 @@ def parse(argv: list[str]) -> argparse.Namespace:
                 action="store_true",
                 help="opt in to untested Antigravity",
             )
-            cmd.add_argument("--mode", choices=("headless",))
             cmd.add_argument("--result")
-            cmd.add_argument("--cwd", type=Path, required=True)
+            cmd.add_argument("--cwd", type=Path)
             cmd.add_argument("agent_args", nargs=argparse.REMAINDER)
         else:
             cmd.add_argument("label")
         if name in ("submit", "continue"):
             cmd.add_argument("--limit", type=core.turn_limit)
-            cmd.add_argument("--prompt-file", type=Path, required=True)
+            cmd.add_argument(
+                "--mode", choices=("headless", "interactive"), default="headless"
+            )
+            cmd.add_argument("--ready-timeout", type=core.wait_timeout, default=15)
+            cmd.add_argument("--prompt-file", type=Path, required=name == "continue")
         if name in ("wait", "closeout"):
             cmd.add_argument(
                 "--timeout", type=core.wait_timeout, default=core.DEFAULT_WAIT_SECONDS
@@ -380,9 +432,32 @@ def parse(argv: list[str]) -> argparse.Namespace:
             flags = cmd.add_mutually_exclusive_group()
             flags.add_argument("--keep", action="store_true")
             flags.add_argument("--force", action="store_true")
+            cmd.add_argument(
+                "--stop",
+                action="store_true",
+                help="stop a quiet visible agent but keep its shell",
+            )
     if len(argv) >= 2 and argv[0] == "submit" and not argv[1].startswith("-"):
         argv = ["submit", "--label", *argv[1:]]
     args = parser.parse_args(argv)
+    if args.command == "submit":
+        if args.resume:
+            if any(
+                (
+                    args.agent,
+                    args.cwd,
+                    args.prompt_file,
+                    args.result,
+                    args.limit,
+                    args.agent_args,
+                )
+            ):
+                parser.error("--continue only delivers the original unsent task")
+            args.label = args.resume
+        elif not all((args.agent, args.cwd, args.prompt_file)):
+            parser.error("submit requires --agent, --cwd and --prompt-file")
+    if args.command == "finish" and args.stop and not args.keep:
+        parser.error("--stop requires --keep")
     if args.command != "ls" and not (args.socket or args.session):
         args.socket = os.getenv("UPAGENTHUB_SOCKET")
         args.session = os.getenv("UPAGENTHUB_SESSION")

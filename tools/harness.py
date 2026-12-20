@@ -2617,6 +2617,7 @@ HUB_RUNTIME = {
     UPAGENTHUB_REL: (
         "extensions/common/upagenthub/preview.py",
         "extensions/common/upagenthub/runner.py",
+        "extensions/common/upagenthub/visible.py",
     ),
 }
 

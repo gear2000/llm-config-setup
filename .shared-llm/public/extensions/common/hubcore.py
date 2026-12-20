@@ -342,6 +342,14 @@ def check_options(worker: Worker) -> None:
     args = iter(worker.agent_args)
     for name in args:
         value = next(args, "")
+        if worker.agent == "cursor" and (
+            (name == "--permission-mode" and value == "acceptEdits")
+            or (
+                name == "--allow"
+                and re.fullmatch(r"Edit|Write|Bash\([A-Za-z0-9_./ -]+\)", value)
+            )
+        ):
+            continue
         if (
             worker.agent == "codex"
             and name == "-c"

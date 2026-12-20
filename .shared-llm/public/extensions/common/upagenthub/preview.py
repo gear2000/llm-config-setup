@@ -107,6 +107,13 @@ class Preview:
             sock.sendall(json.dumps(body).encode() + b"\n")
             with sock.makefile("rb") as stream:
                 reply = receive(stream)
+                if (
+                    method == "agent.wait"
+                    and reply.get("id") == "hub"
+                    and reply.get("error", {}).get("code") == "timeout"
+                ):
+                    yield sock, stream, {"type": "timeout"}
+                    return
                 if reply.get("id") != "hub" or "result" not in reply:
                     raise HubError(
                         f"{method}: {reply.get('error', 'unexpected response')}"
