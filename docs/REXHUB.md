@@ -55,12 +55,12 @@ Read `state` from `wait` or `check`:
 
 `finish --keep` checks the file and compares all changes since submit. Plain `finish` closes the block after the turn. If the human chooses to stop early, use `finish <label> --force`. It signals the `timeout` process group and waits for it to disappear. If the runner or block is already gone without a recorded exit, `finish` can still close the worker with `exit_code: null`. Check `forced`, `closed` and any `error` before reusing the worktree. Track detached jobs separately. Use `ls` to match the label, block, session and worktree before recovering a worker.
 
-### Headless permissions
+### Permissions
 
-Use trusted worktrees only. CLI print mode can skip folder trust dialogs. After `--`, pass `--model NAME`, Claude `--effort LEVEL`, Codex `-m NAME` or `-c model_reasoning_effort=LEVEL`, or Pi `--provider NAME` and `--thinking LEVEL`. Other CLI options require interactive mode.
+Workers run with every permission and no sandbox, headless and interactive. Use trusted worktrees only. CLI print mode can skip folder trust dialogs. After `--`, pass `--model NAME`, Claude `--effort LEVEL`, Codex `-m NAME` or `-c model_reasoning_effort=LEVEL`, or Pi `--provider NAME` and `--thinking LEVEL`. Other CLI options require interactive mode.
 
-- Claude runs `-p --output-format stream-json --verbose --permission-mode dontAsk --permission-prompts none`. `--allowedTools` adds `Edit(./**)`, `Write(./**)`, `Bash(python3 -m pytest *)`, `Bash(pytest *)`, `Bash(just test)`, `Bash(npm test *)` and `Bash(sleep *)`. List the required commands in the prompt and run them separately. To allow extra commands, repeat `--allow-tool` before `--` on `submit`, for example `--allow-tool 'Bash(npm install)' --allow-tool 'Bash(npm run *)'` or `--allow-tool 'Bash(make *)'`. These rules apply to all turns of this headless Claude worker. Prefer an exact command like `Bash(npm run build)` over a wildcard. Other calls that would prompt are denied. These rules are not an OS sandbox.
-- Codex runs `exec --json --approve-for-me`. This selects workspace-write and routes approval requests to an automatic reviewer. On a sandbox denial the agent can request approval for the specific command. The reviewer can authorize execution outside the sandbox. Use interactive mode if a person must decide.
+- Claude runs `--dangerously-skip-permissions`; headless adds `-p --output-format stream-json --verbose`. Nothing prompts and nothing is sandboxed.
+- Codex runs `--dangerously-bypass-approvals-and-sandbox`; headless runs it under `exec --json`. Nothing prompts and nothing is sandboxed.
 - Pi runs `-p --mode json --no-extensions --no-mcp --no-approve` with its default read, bash, edit and write tools. `--no-approve` ignores project-local configuration. It does not sandbox shell commands.
 
 ## Interactive commands
