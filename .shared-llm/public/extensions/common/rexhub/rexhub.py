@@ -1141,6 +1141,10 @@ def stop_turn(worker: Worker) -> Worker:
 # --- subcommands -----------------------------------------------------------------
 
 
+def candidate_label(name: str) -> str:
+    return f"{name}-{secrets.token_hex(2)}"
+
+
 def cmd_submit(args: argparse.Namespace) -> dict[str, Any]:
     check_rex()
     if args.resume:
@@ -1168,30 +1172,38 @@ def cmd_submit(args: argparse.Namespace) -> dict[str, Any]:
     if not Path(args.prompt_file).is_file():
         raise RexhubError(f"--prompt-file {args.prompt_file} does not exist")
     prompt = Path(args.prompt_file).read_text(encoding="utf-8")
-    directory = worker_dir(args.label)
-    if (directory / "worker.json").exists() and not load_worker(args.label).finished:
-        raise RexhubError(f"worker {args.label!r} is already open; choose another label")
     start_head = git_head(cwd)
-    result = Path(cwd) / ".rexhub" / args.label / "result.json"
-    if args.result:
-        result = (Path(cwd) / args.result).resolve()
-        if result.is_relative_to(state_root().resolve()):
+    custom_result = (Path(cwd) / args.result).resolve() if args.result else None
+    if custom_result:
+        if custom_result.is_relative_to(state_root().resolve()):
             raise RexhubError("--result must be outside rexhub state")
-    if directory.exists():
-        shutil.rmtree(directory)
-    directory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    directory.mkdir(mode=0o700)
-    if not args.result:
-        result.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if custom_result.exists():
+            raise RexhubError(f"--result {custom_result} already exists")
+    state_root().mkdir(mode=0o700, parents=True, exist_ok=True)
+    for _ in range(100):
+        label = candidate_label(args.label)
+        directory = worker_dir(label)
+        result = custom_result or Path(cwd) / ".rexhub" / label / "result.json"
+        if not custom_result and os.path.lexists(result.parent):
+            continue  # results can outlive the state directory
+        try:
+            directory.mkdir(mode=0o700)  # claim this label across concurrent submits
+        except FileExistsError:
+            continue
+        break
+    else:
+        raise RexhubError(f"could not allocate a unique label for {args.label!r}")
+    if not custom_result:
+        result.parent.mkdir(mode=0o700, parents=True)
     agent_args = args.agent_args
     if agent_args[:1] == ["--"]:
         agent_args = agent_args[1:]
-    run_args = ["run", "-s", session, "--label", args.label, "--split", "below"]
+    run_args = ["run", "-s", session, "--label", label, "--split", "below"]
     run_args += ["--focus=false", "--keep-open", "--json", "-c", cwd]
     if anchor:
         run_args += ["-b", anchor]
     worker = Worker(
-        label=args.label,
+        label=label,
         session=session,
         block_id="",
         agent=args.agent,
@@ -1484,7 +1496,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     submit = sub.add_parser("submit", help="start a worker and send it the task")
     mode = submit.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--label")
+    mode.add_argument(
+        "--label", metavar="NAME", help="short name (or submit NAME); returns NAME-xxxx"
+    )
     mode.add_argument(
         "--continue", dest="resume", metavar="LABEL", help="resume startup"
     )
@@ -1571,6 +1585,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
+    # Normalize the leading name before REMAINDER collects the agent's arguments.
+    if argv is None:
+        argv = sys.argv[1:]
+    if len(argv) >= 2 and argv[0] == "submit" and not argv[1].startswith("-"):
+        argv = ["submit", "--label", *argv[1:]]
     args = parser.parse_args(argv)
     if args.command == "_turn":
         os.environ["XDG_STATE_HOME"] = str(args.directory.parent.parent)

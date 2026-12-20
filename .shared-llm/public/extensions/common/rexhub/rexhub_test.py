@@ -317,9 +317,9 @@ class Harness:
     ) -> list[str]:
         return [
             "submit",
-            *(["--mode", "interactive", "--settle", "0.1"] if interactive else []),
             "--label",
             "w1",
+            *(["--mode", "interactive", "--settle", "0.1"] if interactive else []),
             "--agent",
             agent,
             "--cwd",
@@ -360,10 +360,17 @@ class Harness:
 
 
 @pytest.fixture
-def h(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Harness]:
+def harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Harness]:
     harness = Harness(tmp_path, monkeypatch)
     yield harness
     harness.cleanup()
+
+
+@pytest.fixture
+def h(harness: Harness, monkeypatch: pytest.MonkeyPatch) -> Harness:
+    # Keep fixed labels for lifecycle tests. Submit tests below use real suffixes.
+    monkeypatch.setattr(rexhub, "candidate_label", lambda name: name)
+    return harness
 
 
 # --- headless turns --------------------------------------------------------------
@@ -1120,8 +1127,7 @@ def test_check_exited_when_process_gone(
 def test_closeout_answered_reads_result_status(
     h: Harness, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # Arrange: the result file already exists, but the question is still asked
-    h.result.write_text(json.dumps({**GOOD_RESULT, "status": "not_finished"}))
+    # Arrange: the worker writes a result before the question is asked
     h.scenario(
         on_run=[status("idle")],
         on_send=[
@@ -1133,6 +1139,7 @@ def test_closeout_answered_reads_result_status(
         ],
     )
     h.submit(capsys)
+    h.result.write_text(json.dumps({**GOOD_RESULT, "status": "not_finished"}))
     # Act
     _code, out = h.run(
         "closeout", "w1", "--timeout", "5", "--poll", "0.05", capsys=capsys
@@ -1419,9 +1426,9 @@ def test_check_after_timeout(h: Harness, capsys: pytest.CaptureFixture[str]) -> 
 def test_closeout_rejects_previous_result(
     h: Harness, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    h.result.write_text(json.dumps(GOOD_RESULT))
     h.scenario(on_run=[status("idle")], on_send=[{}, {"events": [status("working")]}])
     h.submit(capsys)
+    h.result.write_text(json.dumps(GOOD_RESULT))
     out = h.run("closeout", "w1", "--timeout", "0.1", capsys=capsys)[1]
     finish = h.run("finish", "w1", capsys=capsys)[1]
     assert out["wait"]["timed_out"] and out["closeout"] == "no_valid_result"
@@ -1984,15 +1991,51 @@ def test_submit_preflight(
     assert not any(c["argv"][0] in ("events", "run") for c in h.calls())
 
 
-def test_conflicting_label_does_not_suggest_finish(
-    h: Harness, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("finished", [False, True])
+def test_submit_preserves_previous_worker(
+    harness: Harness, capsys: pytest.CaptureFixture[str], finished: bool
 ) -> None:
+    h = harness
     h.scenario(on_run=[status("idle")])
-    h.submit(capsys)
-    h.scenario(session_id="session:B")
-    code, out = h.run(*h.submit_args(), "--session", "B", capsys=capsys)
-    assert code == 1 and "finish" not in out["error"]
-    assert rexhub.load_worker("w1").session == SESSION
+    args = h.submit_args()
+    args.remove("--label")
+    rexhub.worker_dir("w1-cafe").mkdir(parents=True)
+    orphan = h.repo / ".rexhub/w1-beef/result.json"
+    orphan.parent.mkdir(parents=True)
+    orphan.write_text("old result")
+    suffixes = ["abcd", "abcd", "cafe", "beef", "1234"]
+    with patch.object(rexhub.secrets, "token_hex", side_effect=suffixes) as token:
+        code, first = h.run(*args, capsys=capsys)
+        assert code == 0 and first["label"] == "w1-abcd"
+        run = next(c["argv"] for c in h.calls() if c["argv"][0] == "run")
+        assert run[run.index("--label") + 1] == first["label"]
+        token.assert_called_once_with(2)
+        result = Path(first["result_path"])
+        assert result == h.repo / ".rexhub/w1-abcd/result.json"
+        result.write_text(json.dumps(GOOD_RESULT))
+        if finished:
+            assert h.run("finish", first["label"], capsys=capsys)[1]["closed"]
+        state = Path(first["state_dir"]) / "worker.json"
+        saved = state.read_bytes()
+        code, second = h.run(*h.submit_args(), capsys=capsys)
+    assert code == 0 and second["label"] == "w1-1234"
+    assert second["result_path"] != first["result_path"]
+    assert state.read_bytes() == saved and json.loads(result.read_text()) == GOOD_RESULT
+    assert orphan.read_text() == "old result"
+    workers = h.run("ls", capsys=capsys)[1]["workers"]
+    assert {w["label"] for w in workers} == {first["label"], second["label"]}
+
+
+def test_submit_rejects_existing_explicit_result(
+    harness: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness.scenario()
+    harness.result.write_text("old result")
+    code, out = harness.run(
+        *harness.submit_args(), "--result", str(harness.result), capsys=capsys
+    )
+    assert code == 1 and "already exists" in out["error"]
+    assert harness.result.read_text() == "old result" and not harness.sends()
 
 
 def test_state_under_cwd_does_not_count_as_activity(

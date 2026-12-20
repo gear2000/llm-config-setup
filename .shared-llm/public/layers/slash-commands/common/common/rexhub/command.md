@@ -6,8 +6,9 @@ Hand one bounded task to one sub-agent. Run `~/.shared-llm/generated/extensions/
 
 - Rex comes from the owner's dotfiles. Tested with Superlogical Rex 1.0.1. Outside Rex use `rex ls` to choose a session, or `rex new workers` to create one. Pass `--session workers` before `--` on the first submit. If `rexhub` reports a missing or wrong `rex` (Debian's Perl tool), stop and report it. Never run `rex skill setup`: it writes `~/.claude/settings.json` and `~/.codex/hooks.json`.
 - Interactive status requires Claude Code 2.1.295+, Codex rust-v0.163.0+ or Pi 1.1.0+. Older versions can time out with "prompt NOT sent". The unified `cursor-agent` can report as `grok`. Without status, `wait` uses process activity instead. Inspect the screen before acting on `quiet`.
-- Give each editing worker a clean worktree: `git worktree add ../<repo>-<label> -b <branch>`. Write a UTF-8 prompt file. `rexhub` appends the result instructions.
-- Pick a fresh label across all sessions (`~/.shared-llm/generated/extensions/common/rexhub/rexhub.py ls`). Start with an ASCII letter or digit. Use only ASCII letters, digits, `_ . -`, at most 64 characters. Run one command at a time per label.
+- Give each editing worker a clean worktree: `git worktree add ../<repo>-<name> -b <branch>`. Write a UTF-8 prompt file. `rexhub` appends the result instructions.
+- Choose a short descriptive name like `fix-frontend`. Start with an ASCII letter or digit. Use only ASCII letters, digits, `_ . -`, at most 59 characters.
+- `submit` adds four random hex digits. Save the full `label` from its JSON reply, for example `fix-frontend-7f3a`. Use that label for every later command, including `submit --continue <label>`. Run one command at a time per label. `~/.shared-llm/generated/extensions/common/rexhub/rexhub.py ls` lists all workers across sessions, including finished ones.
 - Set a deadline for the task. At the deadline or after three consecutive active checks without progress on the task, stop the loop. Inspect the screen and ask the human whether to continue or close. A watcher can keep changing files forever. If the human chooses to close with a dialog open, use `finish <label> --force` in step 5. Do not answer the dialog.
 
 ## Choose a mode
@@ -21,7 +22,7 @@ Headless has no permission dialog. Claude uses `--permission-mode dontAsk --perm
 List the commands the task needs in the prompt. For Claude, add one `--allow-tool '<rule>'` before `--` on `submit` for each extra permission. For example, use `--allow-tool 'Bash(npm install)' --allow-tool 'Bash(npm run *)'` for a trusted Node build or `--allow-tool 'Bash(make *)'` for Make. Prefer exact commands when known. The rules apply to later turns too.
 
 ```bash
-~/.shared-llm/generated/extensions/common/rexhub/rexhub.py submit --label <label> --agent <claude|codex|pi> --cwd <worktree> --prompt-file <file> --limit 1800 -- --model <model>
+~/.shared-llm/generated/extensions/common/rexhub/rexhub.py submit <name> --agent <claude|codex|pi> --cwd <worktree> --prompt-file <file> --limit 1800 -- --model <model>
 ~/.shared-llm/generated/extensions/common/rexhub/rexhub.py wait <label>
 ```
 
@@ -42,7 +43,7 @@ Run `~/.shared-llm/generated/extensions/common/rexhub/rexhub.py finish <label> -
 
 1. **Submit.**
    ```bash
-   ~/.shared-llm/generated/extensions/common/rexhub/rexhub.py submit --mode interactive --label <label> --agent <claude|codex|pi|cursor> --cwd <worktree> --prompt-file <file> -- <agent CLI args>
+   ~/.shared-llm/generated/extensions/common/rexhub/rexhub.py submit <name> --mode interactive --agent <claude|codex|pi|cursor> --cwd <worktree> --prompt-file <file> -- <agent CLI args>
    ```
    Pass model and effort after `--`. Save `session`, `block_id`, `state_dir` and `result_path` from the reply. The default is `.rexhub/<label>/result.json` under the worker's `--cwd`. Keep `.rexhub/` out of commits. Never finish a label just because submit failed. Follow the ownership check below.
 
@@ -80,6 +81,6 @@ The JSON file has seven fields: `status` (`done`, `waiting_on_input` or `not_fin
 
 On a nonzero exit, stop and report `error` or stderr, including usage or missing JSON. If `check` reports `recorder_alive: false`, `rexhub` still reads current status from Rex. It cannot verify an answer across missing events. Follow the loop. The next question starts a new recorder and uses a fresh token. The three-attempt limit still applies.
 
-Before recovery or cleanup, match the session ID from `rex session inspect [target] --json`, worktree and block ID against `~/.shared-llm/generated/extensions/common/rexhub/rexhub.py ls` and your assignment. Never close another session's worker. If ownership is unclear, including after a failed submit, ask the human. A label conflict means choose a new label.
+Before recovery or cleanup, match the session ID from `rex session inspect [target] --json`, worktree and block ID against `~/.shared-llm/generated/extensions/common/rexhub/rexhub.py ls` and your assignment. Never close another session's worker. If ownership is unclear, including after a failed submit, ask the human.
 
 For your own unfinished interactive worker, check `<state_dir>/worker.json`. If `prompt_sent: false` and `pending_prompt` is not null, resume the startup dialog in step 1. With no pending prompt and no confirmed send, use `finish` only for cleanup. If the task was sent, check `result_path` and `closeout_count`. If already asked, use `~/.shared-llm/generated/extensions/common/rexhub/rexhub.py finish <label> --keep` to recover a valid answer before resuming at step 3. If never asked, resume at step 2. Preserve the original deadline and stop asking at three attempts.

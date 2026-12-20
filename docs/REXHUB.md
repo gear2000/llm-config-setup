@@ -15,7 +15,9 @@ Run `~/.shared-llm/generated/extensions/common/rexhub/rexhub.py <subcommand>` di
 
 ## Choose a mode
 
-Commands return one JSON object. Runtime errors include `error` and exit 1. Argument errors print usage on stderr and exit 2. Start each label with an ASCII letter or digit and use only ASCII letters, digits, `.`, `_` and `-` (64 characters maximum). Use a fresh label across all sessions and run only one command per label at a time. Write the prompt as UTF-8. Set a deadline before submitting.
+Commands return one JSON object. Runtime errors include `error` and exit 1. Argument errors print usage on stderr and exit 2. Write the prompt as UTF-8. Set a deadline before submitting.
+
+Choose a short descriptive name for `submit <name>` or `submit --label <name>`. Start with an ASCII letter or digit and use only ASCII letters, digits, `.`, `_` and `-` (59 characters maximum). `submit` adds four random hex digits, so you can reuse a name without losing earlier workers. Use the full `label` from the JSON reply, such as `fix-parser-7f3a`, for every later command, including `submit --continue`. Run one command per label at a time. `rexhub ls` lists all workers, including finished ones.
 
 Use the default **headless** mode for a task that can run unattended in a trusted worktree. The block holds a plain shell. Each turn starts one CLI process with the prompt on stdin. `rexhub` waits for its exit, not Rex activity. Use `--mode interactive` when you need to see and answer dialogs, use custom CLI options or supervise permissions. Cursor only supports interactive mode and defaults to it.
 
@@ -27,16 +29,17 @@ Run this inside Rex. Outside Rex, choose a local session with `rex ls` or create
 worker=~/.shared-llm/generated/extensions/common/rexhub/rexhub.py
 git worktree add ../myrepo-fix-parser -b fix/parser
 printf 'Fix the off-by-one in src/parser.py and add a test.\n' > /tmp/task.md
-"$worker" submit --label fix-parser --agent claude --cwd ../myrepo-fix-parser \
-  --prompt-file /tmp/task.md --limit 1800 -- --model claude-haiku-5-5
-"$worker" wait fix-parser
-"$worker" finish fix-parser --keep
+reply=$("$worker" submit fix-parser --agent claude --cwd ../myrepo-fix-parser \
+  --prompt-file /tmp/task.md --limit 1800 -- --model claude-haiku-5-5)
+label=$(jq -er '.label' <<<"$reply")
+"$worker" wait "$label"
+"$worker" finish "$label" --keep
 
 # Optional follow-up before closing. Wait for the first turn to exit first.
 printf 'Does the fix cover an empty input? Add that test if needed.\n' > /tmp/next.md
-"$worker" continue fix-parser --prompt-file /tmp/next.md
-"$worker" wait fix-parser
-"$worker" finish fix-parser
+"$worker" continue "$label" --prompt-file /tmp/next.md
+"$worker" wait "$label"
+"$worker" finish "$label"
 ```
 
 `submit --mode headless` makes the default explicit. `--limit` sets the process limit in seconds, initially 1800. `continue` inherits it unless you supply a new one. GNU `timeout` sends TERM at the deadline and KILL ten seconds later if necessary. `check` reports the timeout PID, CPU seconds, descendant count, exit code and log path. Its `verdict` is `active` when it sees a live turn process, `quiet` when it sees none and `exited` when the block or shell is gone. Low CPU use does not end a turn.
@@ -62,9 +65,11 @@ Use trusted worktrees only. CLI print mode can skip folder trust dialogs. After 
 
 ## Interactive commands
 
+`NAME` is the name you choose. `L` is the full `label` returned by `submit`.
+
 | Step | Command | What it does |
 | --- | --- | --- |
-| 1 | `~/.shared-llm/generated/extensions/common/rexhub/rexhub.py submit --mode interactive --label L --agent A --cwd DIR --prompt-file F [--result PATH] [--session S] -- <agent args>` | Confirms event delivery, then opens a block below the caller or the selected session's focused block. Waits for `idle` (a settle delay for Cursor without status). Checks again before sending the task and result instructions. On `blocked`, saves the task and returns `prompt_sent: false`. Answer the startup dialog, then run `submit --continue L`. |
+| 1 | `~/.shared-llm/generated/extensions/common/rexhub/rexhub.py submit NAME --mode interactive --agent A --cwd DIR --prompt-file F [--result PATH] [--session S] -- <agent args>` | Confirms event delivery, then opens a block below the caller or the selected session's focused block. Waits for `idle` (a settle delay for Cursor without status). Checks again before sending the task and result instructions. On `blocked`, saves the task and returns `prompt_sent: false`. Answer the startup dialog, then run `submit --continue L`. |
 | 2 | `~/.shared-llm/generated/extensions/common/rexhub/rexhub.py wait L [--timeout 100]` | On `working` with `timed_out: true`, call `wait` again. On `idle`, `done` or `quiet`, run `check`. On `error`, inspect the screen first, then `check`. Answer `blocked` once. On `exited`, run `finish`. Clearing a status does not end the wait. |
 | 3 | `~/.shared-llm/generated/extensions/common/rexhub/rexhub.py check L` | Reads current status and process facts (CPU, child processes, file changes). Returns `active`, `quiet`, `blocked` or `exited`. A worker reporting `working` stays `active` even while waiting for I/O. |
 | 4 | `~/.shared-llm/generated/extensions/common/rexhub/rexhub.py closeout L [--timeout 100]` | Always ask a live, quiet worker, even if a result exists. Check `state` and `wait.state` first. If `blocked`, answer instead of closing. If `exited`, finish. `working` also returns `refused` before sending. Wait again. On `answered`, keep the answer even if `wait.timed_out` is true. In that case run `check` and finish once quiet, without asking again. After `no_valid_result`, wait for quiet and check `finish L --keep` for a late answer before retrying. Stop asking at `unresponsive` (3 asks). |
@@ -78,19 +83,22 @@ By default each command has a 110-second limit. `submit` allows 15 seconds for t
 
 ### Interactive example
 
-Run this inside local Rex with a fresh label. Outside Rex, use `rex ls` to choose a session or `rex new workers` to create one. Add `--session workers` before `--` on the initial submit. Later commands use the saved session ID.
+Run this inside local Rex. Outside Rex, use `rex ls` to choose a session or `rex new workers` to create one. Add `--session workers` before `--` on the initial submit. Later commands use the saved session ID.
 
 ```bash
 git worktree add ../myrepo-fix-parser -b fix/parser
 printf 'Fix the off-by-one in src/parser.py and add a test.\n' > /tmp/task.md
 
-~/.shared-llm/generated/extensions/common/rexhub/rexhub.py submit --mode interactive --label fix-parser \
-  --agent claude --cwd ../myrepo-fix-parser --prompt-file /tmp/task.md -- --model <model-id>
-~/.shared-llm/generated/extensions/common/rexhub/rexhub.py wait fix-parser        # repeat on timeout
-~/.shared-llm/generated/extensions/common/rexhub/rexhub.py check fix-parser       # active: wait again
-~/.shared-llm/generated/extensions/common/rexhub/rexhub.py closeout fix-parser    # once quiet
-~/.shared-llm/generated/extensions/common/rexhub/rexhub.py finish fix-parser --keep  # check for a late question
-~/.shared-llm/generated/extensions/common/rexhub/rexhub.py finish fix-parser         # report and close
+worker=~/.shared-llm/generated/extensions/common/rexhub/rexhub.py
+reply=$("$worker" submit fix-parser --mode interactive --agent claude \
+  --cwd ../myrepo-fix-parser --prompt-file /tmp/task.md -- --model claude-haiku-5-5)
+echo "$reply"  # check for a startup dialog before waiting
+label=$(jq -er '.label' <<<"$reply")
+"$worker" wait "$label"           # repeat on timeout
+"$worker" check "$label"          # active: wait again
+"$worker" closeout "$label"       # once quiet
+"$worker" finish "$label" --keep  # check for a late question
+"$worker" finish "$label"         # report and close
 ```
 
 If any command reports `blocked`, check `blocked_at` and `blocked_msg`. Inspect `rex capture -s <session> -b <block_id> --trim` before granting permission. Codex 0.179.0 reports `kind: permission` without a message for both `startup/trust` and shell approvals. Pi dialogs can show just the title and use `kind: question`. Identical text can belong to a new question.
@@ -102,7 +110,7 @@ rex send -s <session> -b <block_id> 'yes, use the existing fixture' &&
   rex send-key -s <session> -b <block_id> enter
 ```
 
-For a startup dialog (`prompt_sent: false`), ask the human to handle login. Verify the folder and your authority before granting trust. Use `rex send` as above or `rex send-key -s <session> -b <block_id> <key>` for a key prompt. Then run `~/.shared-llm/generated/extensions/common/rexhub/rexhub.py submit --continue fix-parser`. It reads the same block's status, waits for `idle` and sends the original task. If still blocked, check the screen before answering again. Proceed to `wait` only after `prompt_sent: true`.
+For a startup dialog (`prompt_sent: false`), ask the human to handle login. Verify the folder and your authority before granting trust. Use `rex send` as above or `rex send-key -s <session> -b <block_id> <key>` for a key prompt. Then run `~/.shared-llm/generated/extensions/common/rexhub/rexhub.py submit --continue "$label"`. It reads the same block's status, waits for `idle` and sends the original task. If still blocked, check the screen before answering again. Proceed to `wait` only after `prompt_sent: true`.
 
 Codex can briefly report `idle` on paste before Enter. `wait` ignores that initial Codex `idle` until it sees `working` for the turn. If the worker needs permission to write its result during closeout, answer and wait for it to settle. Run `finish L --keep` before asking again. A file written after the request with the latest token counts. A pending question or a question newer than the file prevents acceptance. Once quiet, retry `closeout` only if the answer is invalid. A retry after a timeout or permission prompt recognizes a valid reply without spending another attempt.
 
@@ -110,7 +118,7 @@ Codex can briefly report `idle` on paste before Enter. `wait` ignores that initi
 
 The worker writes one JSON object with exactly seven fields: `status` (`done`, `waiting_on_input` or `not_finished`), `what_was_done`, `what_was_changed` (file paths or commit SHAs), `issues_hit`, `what_was_not_done`, `how_it_was_checked` and `closeout_token`. The five lists contain strings. Headless tasks receive a fresh token on submit and each new instruction. A recovery question reuses that token. In interactive mode the worker starts with an empty token. It must finish its checks before rewriting the file with the random token from the latest question. A later permission prompt, even for a read-back, invalidates that answer. No token means no valid answer, even on exit. Each question reserves one of three attempts before sending. An interrupted send can consume an attempt.
 
-The default is `.rexhub/<label>/result.json` inside the worker's `--cwd`. Keep `.rexhub/` out of commits. `finish` excludes that directory from the Git baseline, changed paths and both mismatch lists. To override the default, give each worker a private `--result` path outside the `rexhub` state tree. `submit` resolves relative paths against `--cwd` and returns the absolute `result_path`.
+The default is `.rexhub/<label>/result.json` inside the worker's `--cwd`. Keep `.rexhub/` out of commits. `finish` excludes that directory from the Git baseline, changed paths and both mismatch lists. To override the default, give each worker a private `--result` path outside the `rexhub` state tree. `submit` rejects an existing file. `submit` resolves relative paths against `--cwd` and returns the absolute `result_path`.
 
 Check `changed_but_unclaimed` and `claimed_but_unchanged`. `diff.preexisting` lists paths already dirty at submit. Do not credit those changes without separate evidence. Review all of `diff.changed`, including claimed untracked files. Read those directly because `git diff` omits them. Merge claims use the first parent. Without a starting commit, `finish` reports no diff comparison.
 
