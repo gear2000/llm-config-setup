@@ -12,7 +12,7 @@ import socket
 import struct
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -136,6 +136,24 @@ class Preview:
             env={"HISTFILE": "/dev/null"},
             focus=False,
         )["pane"]
+        if pane["pane_id"] == anchor:
+            raise HubError("split returned the anchor pane")
+        with ExitStack() as rollback:
+            rollback.callback(self.discard_split, pane["terminal_id"])
+            target = self._bootstrap(pane, cwd)
+            rollback.pop_all()
+            return target
+
+    def discard_split(self, terminal: str) -> None:
+        """Undo a fresh split even if shell discovery failed. Never guess by pane ID."""
+        panes = self.call("session.snapshot")["snapshot"]["panes"]
+        matches = [p for p in panes if p["terminal_id"] == terminal]
+        if not terminal or len(matches) > 1:
+            raise HubError("cannot identify split terminal for cleanup")
+        if matches:
+            self.call("pane.close", pane_id=matches[0]["pane_id"])
+
+    def _bootstrap(self, pane: dict, cwd: str) -> Target:
         pane_id = pane["pane_id"]
         pid = self.process(pane_id)["shell_pid"]
         assert self.peer is not None
@@ -153,29 +171,45 @@ class Preview:
         # its PID, process group, cwd and provider environment stay pinned.
         marker = f"hub-{secrets.token_hex(4)}$"
         deadline = time.monotonic() + 5
+        # Accept any nonempty prompt only on this new, unfocused split. Require
+        # two settled foreground samples; launch checks the last line again.
+        previous = ""
+        while time.monotonic() < deadline:
+            info = self.inspect(target)
+            if not info or info.get("focused") or info.get("agent"):
+                raise HubError("new pane closed or taken over during startup")
+            screen = (
+                self.screen(target)
+                if info["foreground_process_group_id"] == pid
+                else ""
+            )
+            if screen.strip() and screen == previous:
+                target.prompt = screen.rstrip().splitlines()[-1]
+                break
+            previous = screen
+            time.sleep(0.2)
+        else:
+            raise HubError(f"pane {pane_id}: initial shell prompt did not settle")
+        self.launch(
+            target,
+            [
+                "exec",
+                "/usr/bin/env",
+                "-u",
+                "PROMPT_COMMAND",
+                "HISTFILE=/dev/null",
+                f"PS1={marker} ",
+                "/bin/bash",
+                "--noprofile",
+                "--norc",
+                "--noediting",
+                "-i",
+            ],
+        )
+        target.prompt = marker
         while time.monotonic() < deadline:
             lines = self.screen(target).rstrip().splitlines()
-            last = lines[-1] if lines else ""
-            if not target.prompt and last.endswith(("$", "#", "%", ">", "❯")):
-                target.prompt = last
-                self.launch(
-                    target,
-                    [
-                        "exec",
-                        "/usr/bin/env",
-                        "-u",
-                        "PROMPT_COMMAND",
-                        "HISTFILE=/dev/null",
-                        f"PS1={marker} ",
-                        "/bin/bash",
-                        "--noprofile",
-                        "--norc",
-                        "--noediting",
-                        "-i",
-                    ],
-                )
-                target.prompt = marker
-            elif last == marker:
+            if lines and lines[-1] == marker:
                 self.require_shell(target)
                 return target
             time.sleep(0.05)

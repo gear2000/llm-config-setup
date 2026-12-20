@@ -114,6 +114,52 @@ def test_wrong_target_refuses_mutation(pane: tuple[Preview, Target], attr: str) 
         )
 
 
+@pytest.mark.parametrize("takeover", ["focus", "draft"])
+def test_bootstrap_rechecks_ownership_and_input_before_exec(
+    pane: tuple[Preview, Target], takeover: str
+) -> None:
+    server, target = pane
+    split = dict(pane_id=target.pane, terminal_id=target.terminal)
+    info = dict(shell_pid=target.shell, foreground_process_group_id=target.shell)
+    reads = 0
+    closed = []
+
+    def rpc(method: str, **params: object) -> dict:
+        nonlocal reads
+        if method == "pane.split":
+            return {"pane": split}
+        if method == "session.snapshot":
+            return {"snapshot": {"panes": [split]}}
+        if method == "pane.process_info":
+            return {
+                "process_info": info | {"focused": takeover == "focus" and reads > 0}
+            }
+        if method == "pane.read":
+            reads += 1
+            text = "repo λ draft" if takeover == "draft" and reads >= 3 else "repo λ"
+            return {"read": {"text": text}}
+        assert method == "pane.close", "must not send input after takeover"
+        closed.append(params["pane_id"])
+        return {}
+
+    with (
+        patch.object(server, "call", side_effect=rpc),
+        pytest.raises(HubError, match="taken over|not empty"),
+    ):
+        server.create("w1:p2", target.cwd)
+    assert closed == [target.pane]
+
+
+def test_rollback_never_closes_a_replacement_terminal(
+    pane: tuple[Preview, Target],
+) -> None:
+    server, target = pane
+    snapshot = {"panes": [dict(pane_id=target.pane, terminal_id="replacement")]}
+    with patch.object(server, "call", return_value={"snapshot": snapshot}) as rpc:
+        server.discard_split(target.terminal)
+        rpc.assert_called_once_with("session.snapshot")
+
+
 def test_force_never_closes_over_another_foreground_job(
     pane: tuple[Preview, Target],
 ) -> None:

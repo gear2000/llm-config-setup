@@ -226,7 +226,16 @@ def test_only_force_discards_input_at_verified_shell(
         rpc.assert_called_once_with("pane.close", pane_id=worker.target.pane)
 
 
-def test_git_prompt_allows_continue_and_finish(worker: Worker, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("ps1", "initial"),
+    [
+        ("$(git diff --quiet && echo clean || echo dirty) $ ", "clean $"),
+        ("➜  repo git:(main) ", "git:(main)"),
+    ],
+)
+def test_git_prompt_allows_continue_and_finish(
+    worker: Worker, tmp_path: Path, ps1: str, initial: str
+) -> None:
     """Real interactive Bash, runner and Git; only Herdr RPC and Claude are local fakes."""
     cwd = Path(worker.cwd)
     color = cwd / "color.txt"
@@ -243,9 +252,7 @@ def test_git_prompt_allows_continue_and_finish(worker: Worker, tmp_path: Path) -
         "-qm",
         "base",
     )
-    (tmp_path / ".bashrc").write_text(
-        "PS1='$(git diff --quiet && echo clean || echo dirty) $ '\n"
-    )
+    (tmp_path / ".bashrc").write_text(f"PS1='{ps1}'\n")
     task = tmp_path / "task"
     task.write_text("edit")
     agent = tmp_path / "claude"
@@ -320,7 +327,7 @@ print('{"type":"result","session_id":"abc","subtype":"success","result":"done"}'
                 )
             )
             label = first["label"]
-            assert "clean $" in screen
+            assert initial in screen
             wait = hub.parse(["wait", label, "--timeout", "5", "--poll", "0.05"])
             assert hub.dispatch(wait)["state"] == "done"
             assert (
@@ -335,6 +342,62 @@ print('{"type":"result","session_id":"abc","subtype":"success","result":"done"}'
     finally:
         os.close(fd)
         os.waitpid(pid, 0)
+
+
+@pytest.mark.parametrize("failure", ["process", "options", "launch", "custom-result"])
+def test_failed_submit_rolls_back_only_its_split_and_directories(
+    worker: Worker, tmp_path: Path, failure: str
+) -> None:
+    task = tmp_path / "task"
+    task.write_text("edit")
+    args = [
+        "submit",
+        "probe",
+        "--cwd",
+        worker.cwd,
+        "--agent",
+        "claude",
+        "--pane",
+        "w1:p1",
+        "--prompt-file",
+        str(task),
+    ]
+    if failure == "custom-result":
+        args += ["--result", "report.json"]
+    if failure == "options":
+        args += ["--", "--invalid", "value"]
+    server = hub.Preview.__new__(hub.Preview)
+    server.path, server.peer = worker.target.socket, (1, 2)
+    anchor = dict(pane_id="w1:p1", terminal_id="anchor")
+    split = dict(pane_id=worker.target.pane, terminal_id=worker.target.terminal)
+    panes = [anchor]
+
+    def rpc(method: str, **params: object) -> dict:
+        if method == "pane.split":
+            panes.append(split)
+            return {"pane": split}
+        if method == "session.snapshot":
+            return {"snapshot": {"panes": panes}}
+        if method == "pane.close":
+            assert params["pane_id"] == split["pane_id"]
+            panes.remove(split)
+            return {}
+        assert method == "pane.process_info"
+        raise core.HubError("process lookup failed")
+
+    with (
+        patch.object(server, "call", side_effect=rpc),
+        patch.object(server, "require_shell"),
+        patch.object(server, "launch", side_effect=core.HubError("launch failed")),
+    ):
+        if failure != "process":
+            server.create = Mock(return_value=worker.target)
+            panes.append(split)
+        with pytest.raises(core.HubError):
+            hub.submit(server, hub.parse(args))
+    assert panes == [anchor]
+    assert list(hub.root().iterdir()) == [hub.directory_for(worker.label)]
+    assert Path(worker.cwd).is_dir() and not list(Path(worker.cwd).iterdir())
 
 
 def test_submit_and_finish_contract(worker: Worker, tmp_path: Path) -> None:

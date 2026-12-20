@@ -11,6 +11,7 @@ import secrets
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,27 @@ def directory_for(label: str) -> Path:
     if not core.LABEL_RE.fullmatch(label):
         raise core.HubError("invalid worker label")
     return root() / label
+
+
+def _remove_empty(path: Path) -> None:
+    if not any(path.iterdir()):
+        path.rmdir()
+
+
+def _reserve(path: Path, rollback: ExitStack) -> None:
+    if not path.parent.exists():
+        path.parent.mkdir(mode=0o700, parents=True)
+        rollback.callback(_remove_empty, path.parent)
+    path.mkdir(mode=0o700)
+    rollback.callback(_remove_empty, path)
+
+
+def _undo_submit(server: Preview, terminal: str, directory: Path) -> None:
+    server.discard_split(terminal)
+    # Don't erase a runner's receipts if launch succeeded but the reply was lost.
+    if not (directory / "turn-1.log").exists():
+        for name in ("stdin", "worker.tmp", "worker.json", "lock"):
+            (directory / name).unlink(missing_ok=True)
 
 
 def submit(server: Preview, args: argparse.Namespace) -> dict:
@@ -60,41 +82,41 @@ def submit(server: Preview, args: argparse.Namespace) -> dict:
     )
     if result.resolve().is_relative_to(root()) or os.path.lexists(result):
         raise core.HubError("result must be new and outside hub state")
-    directory.mkdir(mode=0o700, parents=True)
-    if not args.result:
-        result.parent.mkdir(mode=0o700, parents=True)
-    target = server.create(args.pane, str(cwd))
-    worker = Worker(
-        label,
-        args.session or server.path,
-        target.pane,
-        args.agent,
-        str(cwd),
-        str(result),
-        0,
-        time.time(),
-        head,
-        mode="headless",
-        preexisting=baseline,
-        agent_args=options,
-        target=target,
-    )
-    try:
-        core.check_options(worker)
-    except core.HubError:
-        server.close(target)
-        raise
-    with (directory / "lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        return start(
-            server,
-            directory,
-            worker,
-            text,
-            args.limit,
-            mode=args.mode,
-            ready=args.ready_timeout,
+    with ExitStack() as rollback:
+        _reserve(directory, rollback)
+        if not args.result:
+            _reserve(result.parent, rollback)
+        target = server.create(args.pane, str(cwd))
+        rollback.callback(_undo_submit, server, target.terminal, directory)
+        worker = Worker(
+            label,
+            args.session or server.path,
+            target.pane,
+            args.agent,
+            str(cwd),
+            str(result),
+            0,
+            time.time(),
+            head,
+            mode="headless",
+            preexisting=baseline,
+            agent_args=options,
+            target=target,
         )
+        core.check_options(worker)
+        with (directory / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            out = start(
+                server,
+                directory,
+                worker,
+                text,
+                args.limit,
+                mode=args.mode,
+                ready=args.ready_timeout,
+            )
+        rollback.pop_all()
+        return out
 
 
 def start(
