@@ -22,10 +22,10 @@ VERSION = "0.9.5-preview.2026-12-05-47171967debc"
 PROTOCOL = 22
 
 
-def birth(pid: int) -> int:
+def birth(pid: int, *, waitable: bool = False) -> int:
     stat = Path(f"/proc/{pid}/stat").read_bytes()
     fields = stat[stat.rindex(b")") + 2 :].split()
-    if fields[0] == b"Z":
+    if fields[0] == b"Z" and not waitable:
         raise ProcessLookupError(f"process {pid} exited")
     return int(fields[19])
 
@@ -118,7 +118,7 @@ class Preview:
             return result
 
     def create(self, anchor: str, cwd: str) -> Target:
-        if not re.fullmatch(r"w\d+:p\d+", anchor):
+        if not re.fullmatch(r"w[0-9A-Za-z]+:p[0-9A-Za-z]+", anchor):
             raise HubError("supply an explicit --pane wN:pN to split")
         pane = self.call(
             "pane.split",

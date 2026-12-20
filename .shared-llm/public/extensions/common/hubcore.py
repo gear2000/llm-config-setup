@@ -331,11 +331,13 @@ def turn_limit(value: str) -> int:
 
 
 def check_options(worker: Worker) -> None:
-    # Keep the prompt, session, tools, output protocol and permissions under rexhub control.
+    # Keep prompts, sessions, tools, output and permissions under hub control.
     allowed = {
         "claude": {"--model", "--effort"},
         "codex": {"--model", "-m"},
         "pi": {"--model", "--provider", "--thinking"},
+        "cursor": {"--model"},
+        "agy": set(),
     }[worker.agent]
     args = iter(worker.agent_args)
     for name in args:
@@ -363,6 +365,20 @@ def turn_command(worker: Worker, hub: str = "rexhub") -> list[str]:
     elif worker.agent == "codex":
         command = ["codex", "exec", "--json", *BYPASS["codex"]]
         command += [*args, *(["resume", sid] if sid else []), "-"]
+    elif worker.agent == "cursor":
+        command = ["cursor-agent", "-p", "--output-format", "stream-json", *args]
+        if sid:
+            command += ["--resume", sid]
+    elif worker.agent == "agy":
+        command = [
+            "agy",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+        ]
+        if sid:
+            command += ["--conversation", sid]
     else:
         if not worker.session_file:
             home = Path(os.getenv("PI_CODING_AGENT_DIR", Path.home() / ".pi/agent"))
@@ -388,10 +404,33 @@ def turn_command(worker: Worker, hub: str = "rexhub") -> list[str]:
     return ["timeout", "--signal=TERM", "--kill-after=10s", str(worker.limit), *command]
 
 
-def verify_session(worker: Worker) -> None:
+def verify_session(worker: Worker, *, strict: bool = False) -> None:
     sid = worker.session_id
-    if not sid or not re.fullmatch(r"[0-9a-fA-F-]+", sid):
+    pattern = (
+        r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}"
+        if worker.agent in ("agy", "cursor")
+        else r"[0-9a-fA-F-]+"
+    )
+    if not sid or not re.fullmatch(pattern, sid):
         raise HubError("no saved session ID; prompt NOT sent")
+    if worker.agent in ("cursor", "agy"):
+        command = (
+            ["cursor-agent", "export", sid]
+            if worker.agent == "cursor"
+            else ["agy", "conversations", "list", "--limit", "0"]
+        )
+        history = subprocess.run(
+            command, cwd=worker.cwd, capture_output=True, text=True, timeout=10
+        )
+        if history.returncode == 0:
+            if worker.agent == "cursor" and history.stdout.strip():
+                return
+            if worker.agent == "agy" and any(
+                sid in line.split() and not re.search(r"\b(open|active)\b", line, re.I)
+                for line in history.stdout.splitlines()
+            ):
+                return
+        raise HubError(f"cannot verify {worker.agent} history; prompt NOT sent")
     if worker.agent == "pi":
         paths = [Path(worker.session_file or "")]
     elif worker.agent == "claude":
@@ -411,11 +450,41 @@ def verify_session(worker: Worker) -> None:
                 break
             if worker.agent == "codex" and first.get("payload", {}).get("id") != sid:
                 break
-            if any(
-                json.loads(line).get("type") in ("user", "message", "response_item")
-                for line in stream
-            ):
-                return
+            if strict:
+                if first.get("cwd", worker.cwd) != worker.cwd:
+                    continue
+                if worker.agent == "codex" and (
+                    first.get("type") != "session_meta"
+                    or first["payload"].get("cwd", worker.cwd) != worker.cwd
+                ):
+                    continue
+                if worker.agent == "claude" and first.get("sessionId", sid) != sid:
+                    continue
+            for line in stream:
+                entry = json.loads(line)
+                if not strict and entry.get("type") in (
+                    "user",
+                    "message",
+                    "response_item",
+                ):
+                    return
+                if (
+                    strict
+                    and worker.agent == "claude"
+                    and entry.get("type") == "user"
+                    and entry.get("sessionId") == sid
+                    and entry.get("cwd", worker.cwd) == worker.cwd
+                ):
+                    return
+                if strict and worker.agent == "pi" and entry.get("type") == "message":
+                    return
+                if (
+                    strict
+                    and worker.agent == "codex"
+                    and entry.get("type") == "response_item"
+                    and entry.get("payload", {}).get("type") == "message"
+                ):
+                    return
     raise HubError(
         f"missing or mismatched {worker.agent} history for {sid}; prompt NOT sent"
     )
@@ -434,7 +503,15 @@ class TurnEvents:
         if kind in ("turn.failed", "error"):
             self.error = str(event.get("error") or event.get("message") or kind)
             return self.error
-        if agent == "claude":
+        if agent == "agy":
+            if event.get("event") == "result":
+                result = event["result"]
+                self.session_id = result.get("conversation_id")
+                self.final = result.get("status") == "SUCCESS"
+                if not self.final:
+                    self.error = "unsuccessful conversation"
+            return event.get("event", "")
+        if agent in ("claude", "cursor"):
             if kind == "system" and event.get("subtype") == "init":
                 self.session_id = event.get("session_id")
             if (
@@ -449,6 +526,9 @@ class TurnEvents:
                         or event.get("subtype")
                     )
                     return self.error
+                if agent == "cursor":
+                    self.final = event.get("is_error") is False
+                    return kind
                 # Empty task-notification results are not the root answer.
                 if str(event.get("result") or "").strip():
                     self.final = True
