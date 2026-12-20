@@ -2611,6 +2611,14 @@ GENERATED_MARKER = "/.shared-llm/generated/"
 
 REXHUB_REL = "extensions/common/rexhub/rexhub.py"
 HUB_CORE_REL = "extensions/common/hubcore.py"
+UPAGENTHUB_REL = "extensions/common/upagenthub/upagenthub.py"
+HUB_RUNTIME = {
+    REXHUB_REL: (),
+    UPAGENTHUB_REL: (
+        "extensions/common/upagenthub/preview.py",
+        "extensions/common/upagenthub/runner.py",
+    ),
+}
 
 LOCK_PATH_REL = ".shared-llm/.global.lock"
 
@@ -2637,8 +2645,9 @@ GENERATED_FILES = (
     "claude/statusline.sh",
     "extensions/common/upagent/offerings.yaml",
     "herdr-config.toml",
-    REXHUB_REL,
     HUB_CORE_REL,
+    *HUB_RUNTIME,
+    *HUB_RUNTIME[UPAGENTHUB_REL],
 )
 
 
@@ -4304,16 +4313,18 @@ def do_home_runtime(
     kit_shared = kit / ".shared-llm" / PUBLIC_DIR
     staging = kit / "examples"
     exclude = cfg.get("exclude", [])
-    hubs = [
-        rel for rel in (REXHUB_REL,)
-        if (kit_shared / rel).is_file() and not _is_excluded(kit_shared / rel, kit_shared, exclude)
-    ]
+    hubs = []
+    for entry, modules in HUB_RUNTIME.items():
+        source = kit_shared / entry
+        if source.is_file() and not _is_excluded(source, kit_shared, exclude):
+            hubs.extend((*modules, entry))
     if hubs:
-        if _is_excluded(kit_shared / HUB_CORE_REL, kit_shared, exclude):
-            raise ValueError("enabled hub requires " + HUB_CORE_REL)
         for rel in (HUB_CORE_REL, *hubs):
+            source = kit_shared / rel
+            if not source.is_file() or _is_excluded(source, kit_shared, exclude):
+                raise ValueError("enabled hub requires " + rel)
             generated = generated_root() / rel
-            _sync_generated_file(kit_shared / rel, generated)
+            _sync_generated_file(source, generated)
             manifest.mark_generated(generated)
     log.always(
         f"home-runtime: {', '.join(wanted)}"
