@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import io
+import os
+import sys
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from preview import HubError, Preview, Target, birth, endpoint
+
+
+def test_no_implicit_target() -> None:
+    for args in [
+        (None, None),
+        ("/a", "b"),
+        (None, "default"),
+        ("relative", None),
+        (None, "../b"),
+    ]:
+        with pytest.raises(HubError):
+            endpoint(*args)
+
+
+def test_protocol_alone_is_not_enough() -> None:
+    with patch.object(
+        Preview, "call", return_value=dict(type="pong", version="0.9.5", protocol=22)
+    ):
+        with pytest.raises(HubError, match="expected Herdr"):
+            Preview(sys.executable, "/test")
+
+
+@pytest.fixture
+def pane() -> tuple[Preview, Target]:
+    server = Preview.__new__(Preview)
+    server.path = "/test"
+    server.peer = (1, 2)
+    target = Target(
+        "/test",
+        1,
+        2,
+        "terminal",
+        "w1:p1",
+        os.getpid(),
+        birth(os.getpid()),
+        os.getcwd(),
+        "$",
+    )
+    return server, target
+
+
+@pytest.mark.parametrize(
+    "attr", ["socket", "terminal", "server_birth", "shell_birth", "cwd"]
+)
+def test_wrong_target_refuses_mutation(pane: tuple[Preview, Target], attr: str) -> None:
+    server, target = pane
+    snapshot = {"panes": [dict(pane_id=target.pane, terminal_id=target.terminal)]}
+    setattr(target, attr, "wrong")
+    with patch.object(
+        server,
+        "call",
+        return_value={"snapshot": snapshot, "process_info": {"shell_pid": os.getpid()}},
+    ) as rpc:
+        with pytest.raises(HubError):
+            server.launch(target, ["false"])
+        with pytest.raises(HubError):
+            server.close(target)
+        assert all(
+            c.args[0] in ("session.snapshot", "pane.process_info")
+            for c in rpc.call_args_list
+        )
+
+
+def test_subscription_gap_restarts_before_snapshot(
+    pane: tuple[Preview, Target],
+) -> None:
+    server, target = pane
+    replies = iter(
+        [
+            b"",
+            b'{"event":"events_lost"}\n',
+            b'{"event":"pane_closed","data":{"pane_id":"other"}}\n{"event":"pane_closed","data":{"pane_id":"w1:p1"}}\n',
+        ]
+    )
+
+    @contextmanager
+    def request(method: str, params: dict, timeout: float):
+        assert method == "events.subscribe" and 0 < timeout <= 1
+        yield Mock(), io.BytesIO(next(replies)), {"type": "subscription_started"}
+
+    with (
+        patch.object(server, "request", request),
+        patch.object(server, "inspect", return_value={"pane_id": target.pane}),
+    ):
+        events = server.events(target, 1)
+        assert [next(events)["event"] for _ in range(6)] == [
+            "snapshot",
+            "events_lost",
+            "snapshot",
+            "events_lost",
+            "snapshot",
+            "pane_closed",
+        ]
+        events.close()

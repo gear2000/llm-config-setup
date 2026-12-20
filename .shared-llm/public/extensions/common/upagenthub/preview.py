@@ -1,0 +1,271 @@
+"""Linux socket adapter for one explicitly selected Herdr preview server."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+import signal
+import socket
+import struct
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, BinaryIO
+
+from hubcore import HubError
+
+VERSION = "0.9.5-preview.2026-12-05-47171967debc"
+PROTOCOL = 22
+
+
+def birth(pid: int) -> int:
+    stat = Path(f"/proc/{pid}/stat").read_bytes()
+    fields = stat[stat.rindex(b")") + 2 :].split()
+    if fields[0] == b"Z":
+        raise ProcessLookupError(f"process {pid} exited")
+    return int(fields[19])
+
+
+def endpoint(path: str | None, session: str | None) -> str:
+    if bool(path) == bool(session):
+        raise HubError("select exactly one Herdr --socket or --session")
+    if session:
+        if (
+            not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", session)
+            or session == "default"
+        ):
+            raise HubError("select a named non-default session")
+        config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        path = str(config / "herdr/sessions" / session / "herdr.sock")
+    if not path or not Path(path).is_absolute():
+        raise HubError("Herdr socket must be absolute")
+    return path
+
+
+@dataclass
+class Target:
+    socket: str
+    server: int
+    server_birth: int
+    terminal: str
+    pane: str
+    shell: int
+    shell_birth: int
+    cwd: str
+    prompt: str
+
+
+def receive(stream: BinaryIO) -> dict[str, Any]:
+    line = stream.readline()
+    if not line:
+        raise ConnectionError("Herdr disconnected")
+    return json.loads(line)
+
+
+class Preview:
+    def __init__(self, binary: str, path: str) -> None:
+        if (
+            not binary
+            or not Path(binary).is_absolute()
+            or not os.access(binary, os.X_OK)
+        ):
+            raise HubError("supply the absolute executable --herdr-bin")
+        self.binary = binary
+        self.path = path
+        self.peer: tuple[int, int] | None = None
+        pong = self.call("ping")
+        if (pong["type"], pong["version"], pong["protocol"]) != (
+            "pong",
+            VERSION,
+            PROTOCOL,
+        ):
+            raise HubError(f"expected Herdr {VERSION} protocol {PROTOCOL}, got {pong}")
+
+    @contextmanager
+    def request(
+        self, method: str, params: dict[str, Any], timeout: float
+    ) -> Iterator[tuple[socket.socket, BinaryIO, dict]]:
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.settimeout(timeout)
+            sock.connect(self.path)
+            pid, uid, _ = struct.unpack(
+                "3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+            )
+            if uid != os.getuid() or not os.path.samefile(
+                self.binary, f"/proc/{pid}/exe"
+            ):
+                raise HubError("wrong Herdr executable or owner")
+            identity = pid, birth(pid)
+            if self.peer is not None and self.peer != identity:
+                raise HubError("Herdr server changed")
+            self.peer = identity
+            body = {"id": "hub", "method": method, "params": params}
+            sock.sendall(json.dumps(body).encode() + b"\n")
+            with sock.makefile("rb") as stream:
+                reply = receive(stream)
+                if reply.get("id") != "hub" or "result" not in reply:
+                    raise HubError(
+                        f"{method}: {reply.get('error', 'unexpected response')}"
+                    )
+                yield sock, stream, reply["result"]
+
+    def call(self, method: str, *, timeout: float = 3, **params: Any) -> dict:
+        with self.request(method, params, timeout) as (_, _, result):
+            return result
+
+    def create(self, anchor: str, cwd: str) -> Target:
+        if not re.fullmatch(r"w\d+:p\d+", anchor):
+            raise HubError("supply an explicit --pane wN:pN to split")
+        pane = self.call(
+            "pane.split",
+            target_pane_id=anchor,
+            direction="down",
+            cwd=cwd,
+            env={"HISTFILE": "/dev/null"},
+            focus=False,
+        )["pane"]
+        pane_id = pane["pane_id"]
+        pid = self.process(pane_id)["shell_pid"]
+        assert self.peer is not None
+        target = Target(
+            self.path,
+            *self.peer,
+            pane["terminal_id"],
+            pane_id,
+            pid,
+            birth(pid),
+            cwd,
+            "",
+        )
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            prompt = self.screen(target).rstrip().splitlines()
+            if prompt and prompt[-1].endswith(("$", "#", "%", ">", "❯")):
+                target.prompt = prompt[-1]
+                self.require_shell(target)
+                return target
+            time.sleep(0.05)
+        raise HubError(f"pane {pane_id}: cannot verify an empty shell prompt")
+
+    def process(self, pane: str) -> dict:
+        return self.call("pane.process_info", pane_id=pane)["process_info"]
+
+    def inspect(self, target: Target) -> dict | None:
+        if self.path != target.socket or self.peer != (
+            target.server,
+            target.server_birth,
+        ):
+            raise HubError("wrong Herdr server for worker")
+        snapshot = self.call("session.snapshot")["snapshot"]
+        panes = snapshot["panes"]
+        matches = [p for p in panes if p["terminal_id"] == target.terminal]
+        if not matches and not any(p["pane_id"] == target.pane for p in panes):
+            return None
+        if len(matches) != 1:
+            raise HubError("wrong or ambiguous terminal")
+        pane = matches[0]
+        info = self.process(pane["pane_id"])
+        if (
+            info["shell_pid"] != target.shell
+            or birth(target.shell) != target.shell_birth
+        ):
+            raise HubError("wrong shell process")
+        if os.readlink(f"/proc/{target.shell}/cwd") != target.cwd:
+            raise HubError("shell changed worktree")
+        target.pane = pane["pane_id"]  # a move may change the pane ID
+        return {**pane, **info}
+
+    def screen(self, target: Target) -> str:
+        if not self.inspect(target):
+            raise HubError("pane closed")
+        return self.call("pane.read", pane_id=target.pane, source="visible")["read"][
+            "text"
+        ]
+
+    def require_shell(self, target: Target) -> None:
+        info = self.inspect(target)
+        if not info or info["foreground_process_group_id"] != target.shell:
+            raise HubError("owned shell is not in the foreground")
+        lines = self.screen(target).rstrip().splitlines()
+        if not lines or not target.prompt or lines[-1] != target.prompt:
+            raise HubError("shell input is not empty or prompt changed")
+
+    def launch(self, target: Target, argv: list[str]) -> None:
+        command = shlex.join(argv)
+        if not command.isprintable():
+            raise HubError("unsafe runner path")
+        self.require_shell(target)
+        self.call("pane.send_input", pane_id=target.pane, text=command, keys=["Enter"])
+
+    def interrupt(self, target: Target, runner: int, started: int) -> None:
+        fd = os.pidfd_open(runner)
+        try:
+            info = self.inspect(target)
+            if (
+                not info
+                or info["foreground_process_group_id"] != runner
+                or birth(runner) != started
+            ):
+                raise HubError("wrong foreground runner; not interrupting")
+            signal.pidfd_send_signal(fd, signal.SIGINT)
+        finally:
+            os.close(fd)
+
+    def close(self, target: Target) -> None:
+        self.require_shell(target)
+        self.call("pane.close", pane_id=target.pane)
+
+    def wait_agent(self, target: Target, seconds: float) -> dict:
+        if not self.inspect(target) or not 0 < seconds <= 100:
+            raise HubError("agent wait needs a live pane and a bounded timeout")
+        return self.call(
+            "agent.wait",
+            target=target.pane,
+            timeout_ms=max(1, int(seconds * 1000)),
+            timeout=seconds + 1,
+        )
+
+    def events(self, target: Target, seconds: float) -> Iterator[dict]:
+        """A fresh snapshot starts each stream. Never replay across a gap."""
+        deadline = time.monotonic() + seconds
+        while (remaining := deadline - time.monotonic()) > 0:
+            if not self.inspect(target):
+                raise HubError("pane closed")
+            subscriptions = [
+                {"type": "pane.agent_status_changed", "pane_id": target.pane}
+            ]
+            subscriptions.extend(
+                {"type": f"pane.{name}"}
+                for name in ("agent_detected", "moved", "exited", "closed")
+            )
+            try:
+                with self.request(
+                    "events.subscribe", {"subscriptions": subscriptions}, remaining
+                ) as (sock, stream, reply):
+                    if reply["type"] != "subscription_started":
+                        raise HubError("subscription not acknowledged")
+                    yield {"event": "snapshot", "data": self.inspect(target)}
+                    while (left := deadline - time.monotonic()) > 0:
+                        sock.settimeout(left)
+                        event = receive(stream)
+                        if event["event"] == "events_lost":
+                            yield event
+                            break
+                        data = event["data"]
+                        if target.pane in (
+                            data.get("pane_id"),
+                            data.get("previous_pane_id"),
+                        ):
+                            yield event
+                            if event["event"] == "pane_moved":
+                                break
+            except TimeoutError:
+                if time.monotonic() < deadline:
+                    raise
+                return
+            except ConnectionError as error:
+                yield {"event": "events_lost", "reason": str(error)}
