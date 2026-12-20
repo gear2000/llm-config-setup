@@ -39,6 +39,11 @@ from pathlib import Path
 from typing import Any
 
 AGENT_COMMANDS = dict(claude="claude", codex="codex", pi="pi", cursor="cursor-agent")
+# Workers run unattended in their own worktree: no permission dialogs, no sandbox.
+BYPASS = dict(
+    claude=["--dangerously-skip-permissions"],
+    codex=["--dangerously-bypass-approvals-and-sandbox"],
+)
 # Older Cursor CLIs lack status. The unified cursor-agent reports as grok.
 STATUSLESS_AGENTS = frozenset({"cursor"})
 RESULT_STATUSES = ("done", "waiting_on_input", "not_finished")
@@ -97,7 +102,7 @@ class Worker:
     preexisting: list[str] = field(default_factory=list)
     finished: bool = False
     agent_args: list[str] = field(default_factory=list)
-    allow_tool: list[str] = field(default_factory=list)
+    allow_tool: list[str] = field(default_factory=list)  # read from old worker.json only
     mode: str = "interactive"  # workers created before headless support
     limit: int = 1800
     turn: int = 0
@@ -792,22 +797,11 @@ def turn_command(worker: Worker) -> list[str]:
     sid = worker.session_id
     if worker.agent == "claude":
         command = ["claude", "-p", "--output-format", "stream-json", "--verbose"]
-        command += ["--permission-mode", "dontAsk", "--permission-prompts", "none"]
-        command += ["--allowedTools", "Edit(./**)", "Write(./**)"]
-        command += ["Bash(python3 -m pytest *)", "Bash(pytest *)", "Bash(just test)"]
-        command += ["Bash(npm test *)", "Bash(sleep *)", *worker.allow_tool, *args]
+        command += [*BYPASS["claude"], *args]
         if sid:
             command += ["--resume", sid]
     elif worker.agent == "codex":
-        # --approve-for-me leaves retries to the model. Granular lets Codex
-        # request review itself when the sandbox cannot start a command.
-        command = ["codex", "exec", "--json", "--sandbox", "workspace-write"]
-        command += ["-c", 'approvals_reviewer="auto_review"']
-        command += [
-            "-c",
-            "approval_policy={granular={sandbox_approval=true,rules=true,"
-            "skill_approval=true,request_permissions=true,mcp_elicitations=true}}",
-        ]
+        command = ["codex", "exec", "--json", *BYPASS["codex"]]
         command += [*args, *(["resume", sid] if sid else []), "-"]
     else:
         if not worker.session_file:
@@ -1036,7 +1030,7 @@ def start_turn(
     if not closeout:
         worker.closeout_token = secrets.token_hex(16)
     if worker.agent == "claude":
-        prompt += "\nUse Write or Edit for files. Run each test command by itself, not combined with other shell commands."
+        prompt += "\nUse Write or Edit for files."
     if worker.agent == "codex":
         prompt += (
             "\nUse apply_patch for the result file. If missing, create it with Add File."
@@ -1214,7 +1208,6 @@ def cmd_submit(args: argparse.Namespace) -> dict[str, Any]:
         start_head=start_head,
         preexisting=sorted(changed_files(cwd, start_head)) if start_head else [],
         agent_args=agent_args,
-        allow_tool=args.allow_tool,
         mode=args.mode or ("interactive" if args.agent == "cursor" else "headless"),
     )
     if worker.mode == "headless":
@@ -1226,7 +1219,7 @@ def cmd_submit(args: argparse.Namespace) -> dict[str, Any]:
         worker.block_id = created_block(rex(*run_args))
         return start_turn(worker, prompt, args.limit)
     subscribe(worker)
-    run_args += ["--", AGENT_COMMANDS[args.agent], *agent_args]
+    run_args += ["--", AGENT_COMMANDS[args.agent], *BYPASS.get(args.agent, []), *agent_args]
     worker.block_id = created_block(rex(*run_args))
     save_worker(worker)
     return deliver(worker, prompt, args)
@@ -1511,13 +1504,6 @@ def build_parser() -> argparse.ArgumentParser:
     submit.add_argument(
         "--limit", type=turn_limit, help="headless turn seconds (default 1800)"
     )
-    submit.add_argument(
-        "--allow-tool",
-        action="append",
-        default=[],
-        metavar="RULE",
-        help="append a headless Claude --allowedTools rule (repeatable)",
-    )
     submit.add_argument("--cwd")
     submit.add_argument("--prompt-file")
     submit.add_argument("--result")
@@ -1598,14 +1584,6 @@ def main(argv: list[str] | None = None) -> int:
         return record(args.session, Path(args.out))
 
     if args.command == "submit":
-        if args.allow_tool and (
-            args.agent != "claude"
-            or args.mode == "interactive"
-            or any(rule.startswith("-") for rule in args.allow_tool)
-        ):
-            parser.error(
-                "--allow-tool requires a headless Claude tool rule, not a flag"
-            )
         task = (args.agent, args.cwd, args.prompt_file)
         if args.resume and any(
             (*task, args.result, args.session, args.agent_args, args.mode, args.limit)

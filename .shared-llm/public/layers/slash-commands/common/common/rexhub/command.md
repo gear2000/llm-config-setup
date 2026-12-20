@@ -15,11 +15,11 @@ Hand one bounded task to one sub-agent. Run `~/.shared-llm/generated/extensions/
 
 Use headless for a bounded task in a trusted worktree. Each turn runs one CLI process under GNU `timeout`. The Rex shell stays open between turns. Use `--mode interactive` for human decisions, login, custom CLI options or Cursor. Cursor is interactive by default and has no headless mode.
 
-Headless has no permission dialog. Claude uses `--permission-mode dontAsk --permission-prompts none` and `--allowedTools` for worktree edits and selected commands (`python3 -m pytest`, `pytest`, `just test`, `npm test`, `sleep`). Codex uses `--approve-for-me`, which sends approval requests to an automatic reviewer under workspace-write. The reviewer can approve commands outside the sandbox. Pi uses its default file and shell tools with `--no-extensions --no-mcp --no-approve`. Pi and Claude test commands are not OS-isolated. Use interactive mode if those permissions do not fit.
+Workers run with every permission and no sandbox, in both modes. `rexhub` starts Claude with `--dangerously-skip-permissions` and Codex with `--dangerously-bypass-approvals-and-sandbox`. Pi runs headless with its default file and shell tools and `--no-extensions --no-mcp --no-approve`. Nothing is OS-isolated, so give each worker its own worktree and say in the prompt what it may run. A worker can still stop on a trust dialog, a login or a question.
 
 ## Headless loop (default)
 
-List the commands the task needs in the prompt. For Claude, add one `--allow-tool '<rule>'` before `--` on `submit` for each extra permission. For example, use `--allow-tool 'Bash(npm install)' --allow-tool 'Bash(npm run *)'` for a trusted Node build or `--allow-tool 'Bash(make *)'` for Make. Prefer exact commands when known. The rules apply to later turns too.
+List the commands the task needs in the prompt.
 
 ```bash
 ~/.shared-llm/generated/extensions/common/rexhub/rexhub.py submit <name> --agent <claude|codex|pi> --cwd <worktree> --prompt-file <file> --limit 1800 -- --model <model>

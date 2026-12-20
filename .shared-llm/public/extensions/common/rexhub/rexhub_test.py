@@ -467,13 +467,10 @@ result["closeout_token"] = re.search(r'"closeout_token": "([a-f0-9]+)"', text)[1
 Path({str(h.result)!r}).write_text(json.dumps(result))
 """)
     script.chmod(0o755)
-    rules = ["Bash(npm install)", "Bash(npm run *)"] if agent == "claude" else []
-    extra = [arg for rule in rules for arg in ("--allow-tool", rule)]
     code, submitted = h.run(
         *h.submit_args(agent, interactive=False),
         "--result",
         str(h.result),
-        *extra,
         capsys=capsys,
     )
     assert code == 0 and submitted["mode"] == "headless"
@@ -518,15 +515,17 @@ Path({str(h.result)!r}).write_text(json.dumps(result))
     assert len(calls) == 3 and calls[1] == calls[2]
     if agent == "claude":
         for call in calls:
-            assert call[call.index("--permission-mode") + 1] == "dontAsk"
-            assert call[call.index("Bash(sleep *)") + 1 :][:2] == rules
+            assert "--dangerously-skip-permissions" in call
+            assert "--allowedTools" not in call
     elif agent == "codex":
         assert "command_execution completed" in Path(submitted["log"]).read_text()
         for call in calls:
-            assert call[1:5] == ["exec", "--json", "--sandbox", "workspace-write"]
-            assert call[5:7] == ["-c", 'approvals_reviewer="auto_review"']
-            assert call[7] == "-c" and call[8].startswith("approval_policy={granular={")
-            assert "sandbox_approval=true" in call[8] and "--approve-for-me" not in call
+            assert call[1:4] == [
+                "exec",
+                "--json",
+                "--dangerously-bypass-approvals-and-sandbox",
+            ]
+            assert "--sandbox" not in call
     index = calls[1].index(resume[0])
     assert calls[1][index : index + 2] == resume
     assert not any(
@@ -639,7 +638,6 @@ def test_reap_headless_group_before_close(
         time.sleep(0.02)
     check = h.run("check", "w1", capsys=capsys)[1]
     assert check["verdict"] == "active" and check["descendants"] == 1
-    assert rexhub.load_worker("w1").allow_tool == []
     pid = check["pid"]
     assert os.getpgid(pid) == pid
     original = rexhub.rex
@@ -827,7 +825,7 @@ def test_submit_sends_prompt_after_ready_with_result_instructions(
     assert argvs[send_index] == ["send", "-s", SESSION, "-b", BLOCK]
     assert argvs[send_index + 1] == ["send-key", "-s", SESSION, "-b", BLOCK, "enter"]
     run = argvs[run_index]
-    assert run[run.index("--") + 1 :] == ["claude"]  # no startup prompt argument
+    assert run[run.index("--") + 1 :] == ["claude", *rexhub.BYPASS["claude"]]  # no prompt
     assert "--keep-open" in run and "--focus=false" in run
     assert run[run.index("-c") + 1] == str(h.repo)
     (prompt,) = h.sends()
@@ -877,7 +875,8 @@ def test_submit_passes_agent_args(
     h.submit(capsys, "--", "--model", "x", agent=agent)
     run = next(c["argv"] for c in h.calls() if c["argv"][:1] == ["run"])
     assert "--json" in run[: run.index("--")]
-    assert run[run.index("--") + 1 :] == [executable, "--model", "x"]
+    bypass = rexhub.BYPASS.get(agent, [])
+    assert run[run.index("--") + 1 :] == [executable, *bypass, "--model", "x"]
 
 
 @pytest.mark.parametrize("mode", ["explicit", "default", "relative-state"])
@@ -1675,7 +1674,7 @@ def test_non_utf8_process_name(h: Harness) -> None:
         "480 seconds",
         "close a headless worker early",
         "finish <label> --force",
-        "--allow-tool 'Bash(npm install)'",
+        "--dangerously-skip-permissions",
         "Never send `closeout` while `working`",
         "After a timeout or a question, run `finish <label> --keep` before asking again",
         ".rexhub/<label>/result.json",
@@ -2092,9 +2091,7 @@ def test_invalid_intervals_and_flags(h: Harness) -> None:
         h.submit_args() + ["--poll", "-1"],
         ["closeout", "w1", "--poll", "-1"],
         ["-S", "studio", *h.submit_args()],
-        [*h.submit_args("claude"), "--allow-tool", "Bash(make *)"],
-        [*h.submit_args("pi", interactive=False), "--allow-tool", "Bash(make *)"],
-        [*h.submit_args("claude", interactive=False), "--allow-tool=--verbose"],
+        [*h.submit_args("claude", interactive=False), "--allow-tool", "Bash(make *)"],
     ):
         with pytest.raises(SystemExit) as error:
             rexhub.main(args)
