@@ -1,0 +1,1 @@
+Delegate a task in a Rex block with `rexhub`. Run Claude Code, Codex or Pi headlessly, resume the same conversation, or use interactive mode for dialogs and Cursor. Check the result against the Git diff.

@@ -1026,6 +1026,44 @@ def test_generic_upagent_slash_skills_compose_and_link_to_every_harness(
         assert (home / f".agents/skills/{name}").is_symlink()
 
 
+def test_rexhub_skill_composes_and_links_to_every_harness(tmp_path: Path) -> None:
+    m = _load()
+    home = tmp_path / "home"
+    _patch_home(m, home)
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    cfg = _cfg(m, dest, ["cc", "pi", "codex"])
+
+    m.do_copy(cfg, _quiet(m))
+    m.do_compose(cfg, _quiet(m))
+    m.do_link(cfg, _quiet(m))
+
+    skill = (dest / ".claude/skills/rexhub/SKILL.md").read_text()
+    assert skill.startswith("---\nname: rexhub\n")
+    command = "~/.shared-llm/generated/extensions/common/rexhub/rexhub.py"
+    for step in ("submit", "wait", "check", "closeout", "finish", "ls"):
+        assert f"{command} {step}" in skill
+        assert f"rexhub {step}" not in skill
+    assert "rex skill setup" in skill and ".local/bin" not in skill
+    for fact in ("2.1.295", "rust-v0.163.0", "1.1.0", "dotfiles", "rex capture"):
+        assert fact in skill
+    for base in (".pi/agent/skills", ".agents/skills"):
+        link = home / base / "rexhub"
+        assert link.is_symlink() and (link / "SKILL.md").read_text() == skill
+
+
+def test_rexhub_global_skill_reaches_every_harness(tmp_path: Path) -> None:
+    m = _load()
+    home = tmp_path / "home"
+    _patch_home(m, home)
+    m.do_global_flow({"global": ["cc", "pi", "codex"], "destinations": []}, _quiet(m))
+
+    for base in (".claude/skills", ".pi/agent/skills", ".agents/skills"):
+        link = home / base / "rexhub"
+        assert link.is_symlink()
+        assert (link / "SKILL.md").read_text().startswith("---\nname: rexhub\n")
+
+
 def test_repo_pi_front_door_overrides_portable_do_recipe(tmp_path: Path) -> None:
     """The repository Pi front door is the final output when it replaces a portable do-* recipe."""
     m = _load()
@@ -1908,6 +1946,7 @@ def test_disabling_a_harness_retires_its_whole_generated_pieces(
         gen / "pi/agents",
         gen / "pi/themes",
         gen / "herdr-config.toml",
+        gen / "extensions/common/rexhub/rexhub.py",
     ]
     assert all(p.exists() for p in pieces), "baseline: every whole piece deployed"
 
