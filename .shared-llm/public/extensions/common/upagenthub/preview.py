@@ -191,6 +191,14 @@ class Preview:
         if not info or info["foreground_process_group_id"] != target.shell:
             raise HubError("owned shell is not in the foreground")
         lines = self.screen(target).rstrip().splitlines()
+        # Pi restores the cursor above its last three footer rows on exit.
+        if (
+            len(lines) >= 4
+            and lines[-3].startswith("────")
+            and lines[-2].startswith(target.cwd)
+            and lines[-1].startswith("↑")
+        ):
+            lines = lines[:-3]
         if not lines or not target.prompt or lines[-1] != target.prompt:
             raise HubError("shell input is not empty or prompt changed")
 
@@ -252,6 +260,7 @@ class Preview:
                     while (left := deadline - time.monotonic()) > 0:
                         sock.settimeout(left)
                         event = receive(stream)
+                        event["event"] = event["event"].replace(".", "_")
                         if event["event"] == "events_lost":
                             yield event
                             break

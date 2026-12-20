@@ -13,6 +13,44 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from preview import HubError, Preview, Target, birth, endpoint
 
 
+def test_pi_leaves_footer_below_shell_prompt(pane: tuple[Preview, Target]) -> None:
+    server, target = pane
+    with (
+        patch.object(
+            server,
+            "inspect",
+            return_value={"foreground_process_group_id": target.shell},
+        ),
+        patch.object(
+            server, "screen", return_value=f"$\n─────\n{target.cwd} (main)\n↑1 ↓2"
+        ) as screen,
+    ):
+        server.require_shell(target)
+        screen.return_value = f"$ pending\n─────\n{target.cwd} (main)\n↑1 ↓2"
+        with pytest.raises(HubError):
+            server.require_shell(target)
+
+
+def test_preview_status_event_spelling(pane: tuple[Preview, Target]) -> None:
+    server, target = pane
+    stream = io.BytesIO(
+        b'{"event":"pane.agent_status_changed","data":{"pane_id":"w1:p1","agent_status":"working"}}\n'
+    )
+
+    @contextmanager
+    def request(method: str, params: dict, timeout: float):
+        yield Mock(), stream, {"type": "subscription_started"}
+
+    with (
+        patch.object(server, "request", request),
+        patch.object(server, "inspect", return_value={"pane_id": target.pane}),
+    ):
+        events = server.events(target, 1)
+        next(events)
+        assert next(events)["event"] == "pane_agent_status_changed"
+        events.close()
+
+
 def test_no_implicit_target() -> None:
     for args in [
         (None, None),
