@@ -1,8 +1,8 @@
-# UpAgent Hub: headless workers on Herdr preview
+# UpAgent Hub on Herdr preview
 
-Use only in a trusted local worktree. Claude skips permission prompts. Codex bypasses approvals and its sandbox. Pi runs with `--no-extensions --no-mcp --no-approve`. A separate worktree does not restrict what a worker can access.
+Use only in a trusted local worktree. Claude skips permission prompts. Codex bypasses approvals and its sandbox. Headless Pi runs with `--no-extensions --no-mcp --no-approve`. Visible Pi uses the normal TUI with the saved session file. A separate worktree does not restrict what a worker can access.
 
-This is separate from UpAgent on stable Herdr. It needs Linux with `/proc` and pidfds, GNU `timeout`, Python 3.10+, and an existing preview server with a normal interactive shell. Use the same provider profile in the pane and the caller. Do not type into the worker shell or run another writer on its conversation.
+This is separate from UpAgent on stable Herdr. It needs Linux with `/proc` and pidfds, GNU `timeout`, Python 3.10+, and an existing preview server with a normal interactive shell. Use the same provider profile in the pane and the caller. Do not type into the worker shell. While a person drives the visible agent, stop automation. Never run two writers on the conversation.
 
 The kit deploys the CLI and its modules together for any global harness. As with Rexhub, it does not change `PATH`. Set the absolute binary and either the absolute API socket or a named session. For `--session`, the caller must use the server's XDG config root. The hub does not use `HERDR_*`, choose a focused pane, start a server or install integrations.
 
@@ -26,7 +26,30 @@ export UPAGENTHUB_SOCKET=/absolute/path/to/preview/herdr.sock
 
 `--pane` or `UPAGENTHUB_PANE` identifies the pane to split. `ping` must report `0.9.5-preview.2026-12-05-47171967debc` and protocol 22. Stable 0.9.5 also speaks protocol 22 and is refused. Each connection must belong to the chosen executable, user and server process. A moved pane must still have the same terminal and shell. The hub refuses input and close if the shell prompt has changed or contains text.
 
-`--agent` accepts `claude`, `codex`, `pi`, or `cursor` (unified Grok 2.0.25). `agy` also requires `--enable-agy` and is **untested**. Pass model options after `--`. No interactive mode is available yet.
+`--agent` accepts `claude`, `codex`, `pi`, or `cursor` (unified Grok 2.0.25). `agy` also requires `--enable-agy` and is **untested**. Pass model options after `--`. Cursor can also take explicit `--permission-mode acceptEdits` or `--allow` rules for Edit, Write and named Bash commands. Grant only the tools the owner authorized. Both modes reuse the original options. See [the live drill](../../../../../docs/UPAGENTHUB-DRILL.md) for build-specific results.
+
+## Visible handoff
+
+```bash
+"$hub" continue "$label" --mode interactive --prompt-file follow-up.md
+"$hub" wait "$label" --timeout 100
+"$hub" check "$label"
+"$hub" closeout "$label"
+"$hub" finish "$label" --keep
+"$hub" finish "$label"
+```
+
+You can also add `--mode interactive` to a new submit. Visible mode supports Claude, Codex, Pi and Cursor. A continuation needs the previous process to have exited and the owned shell to be ready. It checks saved history, uses the exact ID or Pi session file, and focuses the same pane. Missing history is an error, never a reason to open the latest conversation.
+
+The parent waits for the TUI and records its exit separately. The hub checks the foreground process, agent, reported session when present, event subscription and empty editor. A trust screen or unclear identity leaves `prompt_sent: false`. Inspect the pane before taking action. After the owner clears a dialog, `"$hub" submit --continue "$label"` delivers the original task only if `delivery` is `unsent`. Do not replay `sending` or `unknown`. A failed acknowledgement does not prove nondelivery.
+
+Interactive `wait` defaults to 100 seconds and allows 480. `--ready-timeout` bounds startup checks. `--limit` is a headless process limit, not a TUI deadline. Wait for fresh work then `idle`. A live `blocked` agent needs a person. `check` samples a working turn for progress, as in headless mode. A quiet sample or a stall warning is not task success. After personal input, check the conversation and return control before issuing another command.
+
+At rest, ask `closeout` even if a report already exists. The initial visible token is empty. Each ask uses a new token, at most three times. The hub checks for a late valid answer before sending. A permission dialog, extra turn, lost event stream or changed conversation invalidates an answer. If the outcome is unclear, inspect the pane and check again before asking another question. A forced stop is never success.
+
+`finish --keep` leaves the TUI open. `finish --keep --stop` interrupts a quiet TUI but retains the pane. After this or a manual TUI exit, `continue` defaults back to headless if history and shell identity still verify. Plain `finish` stops a quiet TUI and closes the pane. `finish --force` interrupts even while busy. Reusing a closed pane, sending another automated assignment into a running TUI, and visible Antigravity are not supported.
+
+## Headless turns
 
 - `wait` waits up to 100 seconds per call. `working` with `timed_out: true` means wait again. The process limit is separate (`--limit`, default 1800 seconds). Codes 124 and 137 are timeout indicators, not proof of the cause. An interrupt reports 130. Pane loss without a recorded exit gives `exited` with `exit_code: null`. A socket error gives `unknown`, not an exit.
 - `check` compares CPU, descendants, progress log growth and worktree timestamps. After a baseline and three unchanged samples at least ten seconds apart, `suspected_stall` asks for inspection. It never sends another prompt.
