@@ -3,6 +3,8 @@ from __future__ import annotations
 import io
 import json
 import os
+import pty
+import select
 import signal
 import subprocess
 import sys
@@ -190,6 +192,149 @@ def test_stall_needs_three_spaced_checks_and_resets_on_output(worker: Worker) ->
     assert [c["suspected_stall"] for c in checks] == [False, False, False, False, True]
     (directory / "turn-1.log").write_text("event")
     assert hub.sample(directory, worker, {"1:2": 0.1}, 40)["no_progress_checks"] == 0
+
+
+@pytest.mark.parametrize("mode", ["headless", "interactive"])
+@pytest.mark.parametrize(
+    "exit_code", [None, 0], ids=["launch-not-confirmed", "returned"]
+)
+def test_only_force_discards_input_at_verified_shell(
+    worker: Worker, mode: str, exit_code: int | None
+) -> None:
+    directory = hub.directory_for(worker.label)
+    worker.mode = mode
+    worker.exit_code = exit_code
+    save(directory, worker)
+    server = hub.Preview.__new__(hub.Preview)
+    info = {"foreground_process_group_id": worker.target.shell}
+    with (
+        patch.object(hub, "Preview", return_value=server),
+        patch.object(server, "inspect", return_value=info),
+        patch.object(server, "screen", return_value="dirty $ pending"),
+        patch.object(server, "call") as rpc,
+    ):
+        with pytest.raises(core.HubError, match="not empty"):
+            server.launch(worker.target, ["false"])
+        if exit_code is None:
+            assert not hub.dispatch(hub.parse(["finish", worker.label]))["closed"]
+        else:
+            with pytest.raises(core.HubError, match="not empty"):
+                hub.dispatch(hub.parse(["finish", worker.label]))
+        rpc.assert_not_called()
+        out = hub.dispatch(hub.parse(["finish", worker.label, "--force"]))
+        assert out["closed"] and out["forced"] and load(directory).finished
+        rpc.assert_called_once_with("pane.close", pane_id=worker.target.pane)
+
+
+def test_git_prompt_allows_continue_and_finish(worker: Worker, tmp_path: Path) -> None:
+    """Real interactive Bash, runner and Git; only Herdr RPC and Claude are local fakes."""
+    cwd = Path(worker.cwd)
+    color = cwd / "color.txt"
+    color.write_text("red\n")
+    core.git(worker.cwd, "init", "-q")
+    core.git(worker.cwd, "add", "color.txt")
+    core.git(
+        worker.cwd,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.org",
+        "commit",
+        "-qm",
+        "base",
+    )
+    (tmp_path / ".bashrc").write_text(
+        "PS1='$(git diff --quiet && echo clean || echo dirty) $ '\n"
+    )
+    task = tmp_path / "task"
+    task.write_text("edit")
+    agent = tmp_path / "claude"
+    agent.write_text(r"""#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+prompt = sys.stdin.read()
+result = Path(prompt.split('this exact path:\n')[1].splitlines()[0])
+data = json.JSONDecoder().raw_decode(prompt[prompt.index('{'):])[0]
+data.update(status='done', what_was_changed=['color.txt'])
+Path('color.txt').write_text('blue\n')
+result.write_text(json.dumps(data))
+print('{"type":"system","subtype":"init","session_id":"abc"}')
+print('{"type":"result","session_id":"abc","subtype":"success","result":"done"}')
+""")
+    agent.chmod(0o700)
+    history = tmp_path / ".claude/projects/test/abc.jsonl"
+    history.parent.mkdir(parents=True)
+    history.write_text('{}\n{"type":"user","sessionId":"abc"}\n')
+    server = hub.Preview.__new__(hub.Preview)
+    server.path, server.peer = "/socket", (1, 2)
+    pane = dict(pane_id="w1:p2", terminal_id="terminal")
+    screen = ""
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.chdir(cwd)
+        os.environ.update(TERM="dumb", HISTFILE="/dev/null")
+        os.execl("/bin/bash", "bash", "--noediting", "-i")
+
+    def rpc(method: str, **params: object) -> dict:
+        nonlocal screen
+        if method == "pane.split":
+            assert select.select([fd], [], [], 3)[0], "no initial Bash prompt"
+            return {"pane": pane}
+        if method == "session.snapshot":
+            return {"snapshot": {"panes": [pane]}}
+        if method == "pane.process_info":
+            return {
+                "process_info": dict(
+                    shell_pid=pid, foreground_process_group_id=os.tcgetpgrp(fd)
+                )
+            }
+        if method == "pane.read":
+            while select.select([fd], [], [], 0.05)[0]:
+                screen += os.read(fd, 4096).decode()
+            return {"read": {"text": screen}}
+        if method == "pane.send_input":
+            os.write(fd, (str(params["text"]) + "\n").encode())
+            return {}
+        assert method == "pane.close"
+        return {}
+
+    try:
+        with (
+            patch.object(server, "call", side_effect=rpc),
+            patch.object(hub, "Preview", return_value=server),
+        ):
+            args = ["--prompt-file", str(task)]
+            first = hub.dispatch(
+                hub.parse(
+                    [
+                        "submit",
+                        "edit",
+                        "--cwd",
+                        str(cwd),
+                        "--agent",
+                        "claude",
+                        "--pane",
+                        "w1:p1",
+                        *args,
+                    ]
+                )
+            )
+            label = first["label"]
+            assert "clean $" in screen
+            wait = hub.parse(["wait", label, "--timeout", "5", "--poll", "0.05"])
+            assert hub.dispatch(wait)["state"] == "done"
+            assert (
+                color.read_text() == "blue\n"
+                and core.git(worker.cwd, "diff", "--name-only").stdout.strip()
+                == "color.txt"
+            )
+            second = hub.dispatch(hub.parse(["continue", label, *args]))
+            assert second["turn"] == 2 and second["block_id"] == first["block_id"]
+            assert hub.dispatch(wait)["state"] == "done"
+            assert hub.dispatch(hub.parse(["finish", label]))["closed"]
+    finally:
+        os.close(fd)
+        os.waitpid(pid, 0)
 
 
 def test_submit_and_finish_contract(worker: Worker, tmp_path: Path) -> None:

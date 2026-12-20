@@ -287,6 +287,14 @@ def finish(
     if (
         forced
         and info
+        and info["foreground_process_group_id"] == worker.target.shell
+        and facts["state"] in ("working", "blocked")
+    ):
+        # Launch was never confirmed. Close the owned shell without sending input.
+        facts.update(state="exited", exit_code=None)
+    if (
+        forced
+        and info
         and worker.exit_code is None
         and facts["state"] in ("working", "blocked")
     ):
@@ -321,13 +329,13 @@ def finish(
     if error := cleanup_error(worker):
         return out | error
     out["diff"] = core.diff_report(worker, out["result"], RESULT_DIR)
-    if not out["result_valid"] and info:
+    if not out["result_valid"] and info and not forced:
         screen = directory / "screen.txt"
         screen.write_text(server.screen(worker.target))
         out["screen_capture"] = str(screen)
     if not args.keep and not worker.finished:
         if info:
-            server.close(worker.target)
+            server.close(worker.target, force=forced)
         worker.finished = out["closed"] = True
         save(directory, worker)
     return out

@@ -226,7 +226,9 @@ def valid_window(w: Worker, events: list[str], seq: int) -> bool:
     )
 
 
-def inspect(server: Preview, directory: Path, w: Worker) -> dict:
+def inspect(
+    server: Preview, directory: Path, w: Worker, *, force: bool = False
+) -> dict:
     sync(directory, w)
     info = None if w.finished else server.inspect(w.target)
     out = dict(
@@ -240,7 +242,11 @@ def inspect(server: Preview, directory: Path, w: Worker) -> dict:
         closeout_count=w.closeout_count,
         timed_out=False,
     )
-    if not info or w.exit_code is not None:
+    if (
+        not info
+        or w.exit_code is not None
+        or (force and info["foreground_process_group_id"] == w.target.shell)
+    ):
         return out | {"state": "exited"}
     if not w.turn_pid:
         if "launch failed" in journal(directory, w):
@@ -415,7 +421,7 @@ def closeout(
 def finish(
     server: Preview, directory: Path, w: Worker, args: argparse.Namespace
 ) -> dict:
-    facts = inspect(server, directory, w)
+    facts = inspect(server, directory, w, force=args.force)
     result, errors = (
         answer(server, directory, w, facts)
         if not args.force
@@ -464,7 +470,7 @@ def finish(
         out.update(state="exited", interrupted=facts["state"] != "exited")
     if not args.keep:
         if server.inspect(w.target):
-            server.close(w.target)
+            server.close(w.target, force=args.force)
         w.finished = out["closed"] = True
     save(directory, w)
     return out

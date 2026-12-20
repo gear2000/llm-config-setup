@@ -106,10 +106,29 @@ def test_wrong_target_refuses_mutation(pane: tuple[Preview, Target], attr: str) 
             server.launch(target, ["false"])
         with pytest.raises(HubError):
             server.close(target)
+        with pytest.raises(HubError):
+            server.close(target, force=True)
         assert all(
             c.args[0] in ("session.snapshot", "pane.process_info")
             for c in rpc.call_args_list
         )
+
+
+def test_force_never_closes_over_another_foreground_job(
+    pane: tuple[Preview, Target],
+) -> None:
+    server, target = pane
+    with (
+        patch.object(
+            server,
+            "inspect",
+            return_value={"foreground_process_group_id": target.shell + 1},
+        ),
+        patch.object(server, "call") as rpc,
+    ):
+        with pytest.raises(HubError, match="foreground"):
+            server.close(target, force=True)
+        rpc.assert_not_called()
 
 
 def test_subscription_gap_restarts_before_snapshot(

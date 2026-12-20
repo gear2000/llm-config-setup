@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import shlex
 import signal
 import socket
@@ -148,11 +149,33 @@ class Preview:
             cwd,
             "",
         )
+        # pane.split has no argv option. Replace the initial shell in place so
+        # its PID, process group, cwd and provider environment stay pinned.
+        marker = f"hub-{secrets.token_hex(4)}$"
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            prompt = self.screen(target).rstrip().splitlines()
-            if prompt and prompt[-1].endswith(("$", "#", "%", ">", "❯")):
-                target.prompt = prompt[-1]
+            lines = self.screen(target).rstrip().splitlines()
+            last = lines[-1] if lines else ""
+            if not target.prompt and last.endswith(("$", "#", "%", ">", "❯")):
+                target.prompt = last
+                self.launch(
+                    target,
+                    [
+                        "exec",
+                        "/usr/bin/env",
+                        "-u",
+                        "PROMPT_COMMAND",
+                        "HISTFILE=/dev/null",
+                        f"PS1={marker} ",
+                        "/bin/bash",
+                        "--noprofile",
+                        "--norc",
+                        "--noediting",
+                        "-i",
+                    ],
+                )
+                target.prompt = marker
+            elif last == marker:
                 self.require_shell(target)
                 return target
             time.sleep(0.05)
@@ -193,10 +216,13 @@ class Preview:
             "text"
         ]
 
-    def require_shell(self, target: Target) -> None:
+    def require_foreground_shell(self, target: Target) -> None:
         info = self.inspect(target)
         if not info or info["foreground_process_group_id"] != target.shell:
             raise HubError("owned shell is not in the foreground")
+
+    def require_shell(self, target: Target) -> None:
+        self.require_foreground_shell(target)
         lines = self.screen(target).rstrip().splitlines()
         # Pi restores the cursor above its last three footer rows on exit.
         if (
@@ -230,8 +256,12 @@ class Preview:
         finally:
             os.close(fd)
 
-    def close(self, target: Target) -> None:
-        self.require_shell(target)
+    def close(self, target: Target, *, force: bool = False) -> None:
+        if force:
+            # Discard a draft without sending any keys. Never bypass ownership.
+            self.require_foreground_shell(target)
+        else:
+            self.require_shell(target)
         self.call("pane.close", pane_id=target.pane)
 
     def wait_agent(self, target: Target, seconds: float) -> dict:

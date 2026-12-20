@@ -2,7 +2,7 @@
 
 Use only in a trusted local worktree. Claude skips permission prompts. Codex bypasses approvals and its sandbox. Headless Pi runs with `--no-extensions --no-mcp --no-approve`. Visible Pi uses the normal TUI with the saved session file. A separate worktree does not restrict what a worker can access.
 
-This is separate from UpAgent on stable Herdr. It needs Linux with `/proc` and pidfds, GNU `timeout`, Python 3.10+, and an existing preview server with a normal interactive shell. Use the same provider profile in the pane and the caller. Do not type into the worker shell. While a person drives the visible agent, stop automation. Never run two writers on the conversation.
+This is separate from UpAgent on stable Herdr. It needs Linux with `/proc` and pidfds, `/bin/bash`, `/usr/bin/env`, GNU `timeout`, Python 3.10+, and an existing preview server with a normal interactive shell. Use the same provider profile in the pane and the caller. Do not type into the worker shell. While a person drives the visible agent, stop automation. Never run two writers on the conversation.
 
 The kit deploys the CLI and its modules together for any global harness. As with Rexhub, it does not change `PATH`. Set the absolute binary and either the absolute API socket or a named session. For `--session`, the caller must use the server's XDG config root. The hub does not use `HERDR_*`, choose a focused pane, start a server or install integrations.
 
@@ -24,7 +24,9 @@ export UPAGENTHUB_SOCKET=/absolute/path/to/preview/herdr.sock
 "$hub" ls
 ```
 
-`--pane` or `UPAGENTHUB_PANE` identifies the pane to split. `ping` must report `0.9.5-preview.2026-12-05-47171967debc` and protocol 22. Stable 0.9.5 also speaks protocol 22 and is refused. Each connection must belong to the chosen executable, user and server process. A moved pane must still have the same terminal and shell. The hub refuses input and close if the shell prompt has changed or contains text.
+`--pane` or `UPAGENTHUB_PANE` identifies the pane to split. `ping` must report `0.9.5-preview.2026-12-05-47171967debc` and protocol 22. Stable 0.9.5 also speaks protocol 22 and is refused. Each connection must belong to the chosen executable, user and server process. A moved pane must still have the same terminal and shell.
+
+Herdr starts the configured shell on split. Once its prompt is ready, the hub replaces it in place with interactive Bash without profiles or rc files. The worker keeps the same shell PID and exported environment, but its prompt stays fixed across Git changes. The anchor keeps its original shell. A changed prompt or pending input blocks launch and normal close. With owner approval, `finish "$label" --force` can discard pending shell input without executing it, including on panes created before this fix. It still checks the server, terminal, shell, worktree and foreground process.
 
 `--agent` accepts `claude`, `codex`, `pi`, or `cursor` (unified Grok 2.0.25). `agy` also requires `--enable-agy` and is **untested**. Pass model options after `--`. Cursor can also take explicit `--permission-mode acceptEdits` or `--allow` rules for Edit, Write and named Bash commands. Grant only the tools the owner authorized. Both modes reuse the original options. See [the live drill](../../../../../docs/UPAGENTHUB-DRILL.md) for build-specific results.
 
