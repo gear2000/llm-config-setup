@@ -1052,6 +1052,27 @@ def test_rexhub_skill_composes_and_links_to_every_harness(tmp_path: Path) -> Non
         assert link.is_symlink() and (link / "SKILL.md").read_text() == skill
 
 
+def test_upagenthub_skill_composes_and_links(tmp_path: Path) -> None:
+    m = _load()
+    home = tmp_path / "home"
+    _patch_home(m, home)
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    cfg = _cfg(m, dest, ["cc", "pi", "codex"])
+    m.do_copy(cfg, _quiet(m))
+    m.do_compose(cfg, _quiet(m))
+    skill = dest / ".claude/skills/upagenthub/SKILL.md"
+    text = skill.read_text()
+    m.do_compose(cfg, _quiet(m))
+    m.do_link(cfg, _quiet(m))
+    assert skill.read_text() == text and text.startswith("---\nname: upagenthub\n")
+    for command in ("submit", "wait", "check", "continue", "closeout", "finish", "ls"):
+        assert f"~/.shared-llm/generated/extensions/common/upagenthub/upagenthub.py {command}" in text
+    assert "--mode interactive" in text and "--keep --stop" in text
+    for base in (".pi/agent/skills", ".agents/skills"):
+        assert (home / base / "upagenthub/SKILL.md").read_text() == text
+
+
 def test_rexhub_global_skill_reaches_every_harness(tmp_path: Path) -> None:
     m = _load()
     home = tmp_path / "home"
@@ -1947,6 +1968,11 @@ def test_disabling_a_harness_retires_its_whole_generated_pieces(
         gen / "pi/themes",
         gen / "herdr-config.toml",
         gen / "extensions/common/rexhub/rexhub.py",
+        gen / "extensions/common/hubcore.py",
+        gen / "extensions/common/upagenthub/upagenthub.py",
+        gen / "extensions/common/upagenthub/preview.py",
+        gen / "extensions/common/upagenthub/runner.py",
+        gen / "extensions/common/upagenthub/visible.py",
     ]
     assert all(p.exists() for p in pieces), "baseline: every whole piece deployed"
 

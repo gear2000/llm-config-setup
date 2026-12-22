@@ -1822,6 +1822,30 @@ def test_rexhub_deploys_for_any_global_harness(tmp_path: Path, harness: str) -> 
     assert "submit" in proc.stdout
 
 
+def test_upagenthub_runs_without_checkout_or_rexhub(tmp_path: Path) -> None:
+    m = _load()
+    _patch_home(m, tmp_path / "home")
+    kit = _kit_copy(m, tmp_path)
+    cfg = {**_cfg(m, ["pi"]), "exclude": ["extensions/common/rexhub"]}
+    m.do_global_flow(cfg, _quiet(m))
+    gen = m.generated_root()
+    assert not (gen / m.REXHUB_REL).exists()
+    entry = gen / m.UPAGENTHUB_REL
+    for rel in (m.UPAGENTHUB_REL, m.HUB_CORE_REL, *m.HUB_RUNTIME[m.UPAGENTHUB_REL]):
+        assert not (gen / rel).is_symlink()
+        assert (gen / rel).read_bytes() == (kit / ".shared-llm/public" / rel).read_bytes()
+    assert not (entry.parent / "upagenthub_test.py").exists()
+    proc = subprocess.run(
+        [entry, "ls"], cwd=m.HOME, capture_output=True, text=True,
+        env={"HOME": str(m.HOME), "PATH": os.environ["PATH"]},
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout) == {"workers": []}
+    cfg["exclude"].append("extensions/common/upagenthub")
+    m.do_global_flow(cfg, _quiet(m))
+    assert not entry.exists() and not (gen / m.HUB_CORE_REL).exists()
+
+
 def test_rexhub_refreshes_and_retires_the_generated_copy(tmp_path: Path) -> None:
     m = _load()
     _patch_home(m, tmp_path / "home")

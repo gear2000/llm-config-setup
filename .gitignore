@@ -18,6 +18,10 @@
 # naming this machine and its absolute $HOME paths. Never committed.
 /.lavish/
 
+# Worker results can contain task details and closeout tokens.
+.upagenthub/
+.rexhub/
+
 # Local work-log config — machine-specific (dir layout + hostname). The tracked
 # template is .shared-llm.yaml.example; the real files never belong in the repo.
 /.shared-llm.yaml
