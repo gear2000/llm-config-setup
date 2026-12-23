@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Pin Herdr to the version this kit's UpAgent hub is tested against.
+# Pin stable Herdr for the lab and session tools. This is not the preview binary.
 #
-# UpAgent targets Herdr 0.9.5's existing-pane agent startup and server-owned waits.
+# The lab tests target Herdr 0.9.5.
 # Install this release explicitly; `herdr update`, package-manager upgrades, and
 # the unpinned herdr.dev installer can change that API.
 #

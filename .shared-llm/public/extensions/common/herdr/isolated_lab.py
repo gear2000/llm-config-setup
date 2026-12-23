@@ -3,7 +3,6 @@
 
   python3 isolated_lab.py init /var/tmp/herdr095-lab --binary /path/to/herdr
   python3 isolated_lab.py exec /var/tmp/herdr095-lab -- herdr status --json
-  python3 isolated_lab.py exec /var/tmp/herdr095-lab -- just upagent help
 
 The release binary must already be downloaded. Initialization verifies its published
 digest, copies credentials (never links them), installs only lab integrations, and
@@ -49,7 +48,7 @@ def environment(root: Path, manifest: dict[str, str]) -> dict[str, str]:
         key: value
         for key, value in os.environ.items()
         if not key.startswith(
-            ("HERDR_", "UPAGENT_", "CODEX_", "CLAUDE_", "CURSOR_", "PI_")
+            ("HERDR_", "CODEX_", "CLAUDE_", "CURSOR_", "PI_")
         )
         and key not in {"CLAUDECODE", "BASH_ENV", "ENV"}
     }
@@ -68,10 +67,6 @@ def environment(root: Path, manifest: dict[str, str]) -> dict[str, str]:
             "HERDR_SESSION": session,
             "HERDR_SOCKET_PATH": str(socket),
             "HERDR_DISABLE_SOUND": "1",
-            "UPAGENT_STATE": str(root / "state/services.json"),
-            "UPAGENT_HUB_DIR": str(root / "state/ledger"),
-            "UPAGENT_RUNTIME_DIR": str(root / "runtime/upagent"),
-            "UPAGENT_CANONICAL_REPO": manifest["checkout"],
             "LLM_HERDR_LAB_STATE_DIR": str(root / "ownership"),
             "PYTHONPYCACHEPREFIX": str(root / "cache/pycache"),
             "PYTHONPATH": manifest["pythonpath"],

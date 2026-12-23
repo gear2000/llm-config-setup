@@ -1,7 +1,6 @@
 # Herdr communication-channel tools.
 #
 # This module contains only operations that directly exercise Herdr sessions.
-# Run orchestration lives in extensions/common/runner/justfile.
 
 _HERDR_LAB := justfile_directory() + "/.shared-llm/public/extensions/common/herdr/lab_session.py"
 

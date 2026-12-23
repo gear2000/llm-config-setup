@@ -20,7 +20,7 @@ lab = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(lab)
 
 
-def test_initialize_separates_binary_auth_integrations_and_ledger(
+def test_initialize_separates_binary_auth_integrations_and_state(
     tmp_path, monkeypatch
 ):
     auth = tmp_path / "operator"
@@ -42,7 +42,6 @@ def test_initialize_separates_binary_auth_integrations_and_ledger(
     )
     monkeypatch.setenv("HERDR_SOCKET_PATH", "/production/socket")
     monkeypatch.setenv("HERDR_PANE_ID", "production:pane")
-    monkeypatch.setenv("UPAGENT_STATE", "/production/state.json")
     calls = []
     monkeypatch.setattr(
         lab.subprocess, "run", lambda argv, **kwargs: calls.append((argv, kwargs))
@@ -62,9 +61,6 @@ def test_initialize_separates_binary_auth_integrations_and_ledger(
         for key in (
             "HOME",
             "HERDR_SOCKET_PATH",
-            "UPAGENT_STATE",
-            "UPAGENT_HUB_DIR",
-            "UPAGENT_RUNTIME_DIR",
             "XDG_CONFIG_HOME",
             "XDG_STATE_HOME",
             "XDG_CACHE_HOME",
@@ -76,7 +72,6 @@ def test_initialize_separates_binary_auth_integrations_and_ledger(
         ):
             assert Path(env[key]).is_relative_to(root), key
         assert env["PATH"].split(":")[0] == str(root / "bin")
-        assert env["UPAGENT_CANONICAL_REPO"] == str(lab.CHECKOUT)
     for name in files[:-1]:
         copy = root / "home" / name
         assert not copy.is_symlink()
