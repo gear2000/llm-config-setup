@@ -4,6 +4,6 @@ Kit install and refresh: **[UPINSTALL.md](../UPINSTALL.md)**.
 
 Adding a destination repository (file map, optional LLM-friendliness score, `this_repo/` stubs, nested `CLAUDE.md` / `AGENTS.md`): **[SETUP-DESTINATION.md](../SETUP-DESTINATION.md)**.
 
-Dest-contextual UpAgent specialists (this-repo practice the hub can consult): **[SETUP-SPECIALISTS.md](../SETUP-SPECIALISTS.md)**.
+To hire a worker, use [`/rexhub`](REXHUB.md) in Rex or [`/upagenthub`](../.shared-llm/public/extensions/common/upagenthub/README.md) in Herdr preview.
 
-Give those files to an LLM with `@UPINSTALL.md`, `@SETUP-DESTINATION.md`, or `@SETUP-SPECIALISTS.md`. The usual entry is `@UPINSTALL.md`.
+Give the install guide to an LLM with `@UPINSTALL.md`. Use `@SETUP-DESTINATION.md` to add a repository.

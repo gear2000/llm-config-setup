@@ -25,7 +25,8 @@ core = hub.core
 def worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Worker:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("UPAGENTHUB_SESSION", "test")
-    monkeypatch.delenv("UPAGENTHUB_SOCKET", raising=False)
+    monkeypatch.delenv("HERDR_ENV", raising=False)
+    monkeypatch.delenv("HERDR_PANE_ID", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
     cwd = tmp_path / "work"
@@ -51,6 +52,26 @@ def worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Worker:
     (directory / "turn-1.log").touch()
     save(directory, worker)
     return worker
+
+
+def test_cli_routes_to_caller_before_hub_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("UPAGENTHUB_SESSION", "outside")
+    monkeypatch.setenv("UPAGENTHUB_HERDR_BIN", "/lab/herdr")
+    monkeypatch.setenv("XDG_CONFIG_HOME", "/config")
+    monkeypatch.setenv("HERDR_SOCKET_PATH", "/caller.sock")
+    monkeypatch.setenv("HERDR_ENV", "1")
+    with patch.object(hub, "Preview", side_effect=core.HubError("stop")) as connect:
+        with pytest.raises(core.HubError, match="stop"):
+            hub.dispatch(hub.parse(["wait", "worker"]))
+        connect.assert_called_once_with("/lab/herdr", "/caller.sock")
+        monkeypatch.delenv("HERDR_ENV")
+        with pytest.raises(core.HubError, match="stop"):
+            hub.dispatch(hub.parse(["wait", "worker"]))
+        connect.assert_called_with(
+            "/lab/herdr", "/config/herdr/sessions/outside/herdr.sock"
+        )
 
 
 def answer(worker: Worker, token: str = "current") -> None:
@@ -284,9 +305,10 @@ print('{"type":"result","session_id":"abc","subtype":"success","result":"done"}'
 
     def rpc(method: str, **params: object) -> dict:
         nonlocal screen
-        if method == "pane.split":
+        if method == "workspace.create":
+            assert params["focus"] is False and params["cwd"] == str(cwd)
             assert select.select([fd], [], [], 3)[0], "no initial Bash prompt"
-            return {"pane": pane}
+            return {"root_pane": pane}
         if method == "session.snapshot":
             return {"snapshot": {"panes": [pane]}}
         if method == "pane.process_info":
@@ -320,8 +342,6 @@ print('{"type":"result","session_id":"abc","subtype":"success","result":"done"}'
                         str(cwd),
                         "--agent",
                         "claude",
-                        "--pane",
-                        "w1:p1",
                         *args,
                     ]
                 )
@@ -345,7 +365,7 @@ print('{"type":"result","session_id":"abc","subtype":"success","result":"done"}'
 
 
 @pytest.mark.parametrize("failure", ["process", "options", "launch", "custom-result"])
-def test_failed_submit_rolls_back_only_its_split_and_directories(
+def test_failed_submit_rolls_back_only_its_worker_and_directories(
     worker: Worker, tmp_path: Path, failure: str
 ) -> None:
     task = tmp_path / "task"
@@ -357,8 +377,6 @@ def test_failed_submit_rolls_back_only_its_split_and_directories(
         worker.cwd,
         "--agent",
         "claude",
-        "--pane",
-        "w1:p1",
         "--prompt-file",
         str(task),
     ]
@@ -369,18 +387,18 @@ def test_failed_submit_rolls_back_only_its_split_and_directories(
     server = hub.Preview.__new__(hub.Preview)
     server.path, server.peer = worker.target.socket, (1, 2)
     anchor = dict(pane_id="w1:p1", terminal_id="anchor")
-    split = dict(pane_id=worker.target.pane, terminal_id=worker.target.terminal)
+    created = dict(pane_id=worker.target.pane, terminal_id=worker.target.terminal)
     panes = [anchor]
 
     def rpc(method: str, **params: object) -> dict:
-        if method == "pane.split":
-            panes.append(split)
-            return {"pane": split}
+        if method == "workspace.create":
+            panes.append(created)
+            return {"root_pane": created}
         if method == "session.snapshot":
             return {"snapshot": {"panes": panes}}
         if method == "pane.close":
-            assert params["pane_id"] == split["pane_id"]
-            panes.remove(split)
+            assert params["pane_id"] == created["pane_id"]
+            panes.remove(created)
             return {}
         assert method == "pane.process_info"
         raise core.HubError("process lookup failed")
@@ -392,7 +410,7 @@ def test_failed_submit_rolls_back_only_its_split_and_directories(
     ):
         if failure != "process":
             server.create = Mock(return_value=worker.target)
-            panes.append(split)
+            panes.append(created)
         with pytest.raises(core.HubError):
             hub.submit(server, hub.parse(args))
     assert panes == [anchor]
@@ -411,8 +429,6 @@ def test_submit_and_finish_contract(worker: Worker, tmp_path: Path) -> None:
             "task",
             "--agent",
             "codex",
-            "--pane",
-            "w1:p1",
             "--cwd",
             worker.cwd,
             "--prompt-file",

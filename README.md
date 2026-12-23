@@ -2,36 +2,20 @@
 
 A portable starter kit for assembling `CLAUDE.md`, `AGENTS.md`, skill files, and agent personas from composable markdown layers. One centralized engine reads a small config file, copies the reusable layers into each repo you register, composes the instruction files, and wires up the per-harness skill links — for every repo at once, from one command.
 
-## Status: moving worker orchestration from Herdr to Rex (2026-12-19)
+## Hiring a worker
 
-The tag `herdr-upagent-final-20261219` marks the last state of the UpAgent hub on Herdr 0.9.5. It is a good stopping point; check it out to get the Herdr setup back.
+Choose one hub for the session:
 
-**What we were about to do.** In daily use the hub's job had shrunk to one thing: start one worker, let it run for an hour or two, and get its result. That job does not need the hub process, the request ledger, the Sentinel, Rescuer, Checker or Account Manager, the nudge ladder, or automatic salvage. The plan was to replace all of it with four small scripts the main agent runs itself:
+- [`/rexhub`](docs/REXHUB.md) runs one worker in a local Rex block.
+- [`/upagenthub`](.shared-llm/public/extensions/common/upagenthub/README.md) runs one worker in an unfocused workspace on the caller's Herdr server. Outside Herdr, specify a named session.
 
-```
-main agent
-├─ 1. submit    start the worker, send the task plus the result-file instructions, note the pane
-├─ 2. wait      until the worker looks idle
-├─ 3. check     is the process really quiet? if not, back to 2
-├─ 4. close-out always ask: "done, waiting on input, or not finished? write the result file"
-└─ 5. validate  check the result file, read it against the git diff, close the pane
-```
+Set `global:` with `just configure -g cc,pi` or your chosen harnesses, then run `just update`. The kit installs the skills and Python runtime, not the terminal servers. Give the worker one task and check its result against the Git diff. Neither hub runs a plan automatically.
 
-The worker always writes a result file: status, what was done, what was changed, issues hit, what was not done, and how it was checked. The worker holds the full history, so it does the summarizing; the main agent reads the summary and the diff.
+### Upgrading from the retired hub
 
-**Why Rex instead.** Herdr reads the screen to guess whether Claude Code, Codex or Cursor is working, idle or blocked. [Rex](https://superlogical.com/rex) receives that status from the agents themselves: Claude Code (2.1.295+), Codex (rust-v0.163.0+) and Pi (1.1.0+) report it through the program status protocol (OSC 7501), and Rex streams it as events. The five steps stay the same. Each close-out question now supplies a fresh `closeout_token` that the worker must copy into its result.
+Finish outstanding work first. In each destination, remove imports of the retired hub and runner from the root justfile. Otherwise even unrelated recipes can fail to load after the update. Replace any retired public inputs in local recipes or remove those recipes. `just update` names affected recipes and stops before copying files.
 
-Known limits carried into the Rex work:
-
-- `rexhub` needs a local Rex server because it reads process activity from `/proc`.
-- Rex has no command to read a status on demand. If the `rex events` stream ends, the worker's state is unknown.
-- Rex has no heartbeat, so a hung worker stays `working`. The check step is still needed.
-- `idle` still does not mean the job is finished. The close-out question is still needed.
-- Cursor CLI does not report status. `rexhub` checks process activity and file changes instead.
-
-The Herdr hub code under `.shared-llm/public/extensions/common/upagent/` stays in place, unchanged, until the Rex flow is proven.
-
-**Built so far.** The five steps are one tool, `rexhub`. Run `~/.shared-llm/generated/extensions/common/rexhub/rexhub.py <subcommand>` directly. `just update` installs that executable when `global:` lists at least one harness and `extensions/common/rexhub` is not excluded. The `rexhub` skill covers startup dialogs, repeated 100-second waits and result checks. Workers write `.rexhub/<label>/result.json` in their worktree by default. See [`docs/REXHUB.md`](docs/REXHUB.md) for setup and limits. Offline tests pass; the live drill against a real Rex session is still pending.
+Run `just update` from the kit. It removes retired public sources and managed home links. It also checks older generated files, including Pattern 0, its workflows, and home copies from before the manifest. Cleanup requires a known path and matching SHA-256. A `this_repo/` replacement takes precedence. Review files reported as kept: an edited skill can still refer to a retired command. Session history stays in place. The next `just configure` drops obsolete offering selections from the machine and destination settings.
 
 ## License
 
@@ -64,7 +48,6 @@ just configure -d /path/to/repo -l cc,pi   # register a destination repo + its h
 just configure -d /path/to/repo --ignore   # keep the dest in the config but skip it on update
 just configure -d /path/to/repo --unignore # start updating it again
 just configure -g cc,pi          # set the GLOBAL (home / all-projects) harness list
-just configure --offering-sets standard,claudex  # optional machine UpAgent roster
 just descriptions                # audit owned discovery descriptions without writing files
 just update                      # the headline command: copy → compose → link (+ global), every destination
 just update --ignore <path>      # one-off skip (repeatable; path, expanded path, or basename)
@@ -76,14 +59,14 @@ just reset                       # heavy hammer: delete all kit-owned state, the
 - **Harness tokens** are `cc` (Claude Code), `pi` (Pi), `codex` (Codex), and `cursor` (Cursor Agent CLI, `cursor-agent`). A destination's `-l` list defaults to `cc,pi`. `cursor` is a surface alias of `codex`: the Cursor Agent CLI reads the same root `AGENTS.md` and discovers skills from the same `~/.agents/skills/` home dir (plus `.claude/skills/` for compat), so it rides the codex plumbing end to end — no cursor-specific files are generated.
 - `just descriptions` audits owned skill/agent descriptions without copying, composing, linking, writing the manifest, or touching home directories. Public-kit descriptions hard-fail above 1,024 UTF-16 code units; destination-owned descriptions are reported with anonymized destination indexes by default and remain warn-only until those external repositories complete their own `.shared-llm/this_repo/` migration. Use `just descriptions --enforce-destinations` (or `SHARED_LLM_ENFORCE_DEST_DESCRIPTIONS=1 just update`) after that follow-up to enable full-roster hard enforcement.
 - `just update` always writes a full run log under `/tmp/.shared-llm-<uid>/log/<timestamp>.log` (one private folder per unix user, so several accounts can share a machine); `-v` also prints the per-file detail to the terminal.
-- **Building blocks** (`just update` runs them in order; each is also callable on its own): `just copy`, `just compose`, `just link`, and `just global` for home roster/runtime reconciliation.
+- **Building blocks** (`just update` runs them in order; each is also callable on its own): `just copy`, `just compose`, `just link`, and `just global` for home skills, agents and runtime.
 - `just pi-extensions` installs the pinned third-party Pi extensions via the `pi` CLI (a network step; no-op if `pi` is absent).
-- `just herdr-pin` installs Herdr **0.9.5** from the GitHub release (`tools/install-herdr.sh`). The port targets this exact version; do not run `herdr update` or the unpinned `herdr.dev/install.sh`.
+- Dotfiles install and update the single `herdr` on `PATH`. The kit requires `0.9.5-preview.2026-12-05-47171967debc` or newer. Check with `herdr --version` and `herdr config check`.
 - `just misc` installs third-party skills this kit does not compose (Lavish, quota-axi, Impeccable, Plannotator). `unslop` is kit-composed by `just update`.
 - `just ovis-pair` prints a one-time pairing PIN for [Ovis](https://github.com/devswha/ovis), herdr's browser/phone client. The PIN lasts 10 minutes and pairs one device, and the command also prints the phone address and a QR code. A paired device stays signed in without the token. `just ovis-token` prints the `OVIS_TOKEN` Ovis reads. Both look up Ovis's settings folder (`herdr plugin config-dir devswha.ovis`) through herdr, so you never need its path.
 - `tools/t3-setup.sh` sets up a person's own always-on [T3 Code](https://github.com/pingdotgg/t3code) server under their own Unix login, so they can run coding agents from their phone through T3 Connect. Guide (also for agents): [`docs/T3-SETUP.md`](docs/T3-SETUP.md). Flow picture: [`docs/t3-setup.html`](docs/t3-setup.html).
 - `just test` runs the composer/flow test suite.
-- `just test` proves the composer and the hub's Python logic offline; it never launches a worker. The live hub is proven by the end-to-end validation brief [`.shared-llm/public/extensions/common/upagent/VALIDATE.md`](.shared-llm/public/extensions/common/upagent/VALIDATE.md): hand the whole file to an agent running inside the Herdr cockpit after installing the kit, after any Herdr version change, and after any change under `extensions/common/upagent/`. Allocate about 45 minutes (70 with the optional hold drill).
+- `just test` checks the composer and both worker hubs offline. Live checks require a [local Rex session](docs/REXHUB.md) or the [Herdr preview drill](docs/UPAGENTHUB-DRILL.md).
 - The Pi launch group — `just hub`, `just builder`, `just pi-status`, `just pi-clean` — and the terraform workflow recipes (`just tf-implement`, `just tf-approve`, `just tf-auto`, `just tf-reviewer-cc` / `-pi`) are covered under "Pi harness runtime config" below.
 
 ## The config file — `~/.shared-llm.yaml`
@@ -93,8 +76,6 @@ just reset                       # heavy hammer: delete all kit-owned state, the
 ```yaml
 source: ~/.shared-llm            # the local hub: kit common content is copied here, then to each dest
 global: [cc, pi]                 # home / all-projects harnesses to set up (omit to skip home links)
-upagent:
-  offering_sets: [standard]      # optional; omission is exactly the same safe default
 
 destinations:
   - path: ~/project/repo/foo
@@ -104,8 +85,6 @@ destinations:
   - path: ~/project/repo/bar
     harnesses: [cc, pi, codex]
     ignore: true                 # optional: stay registered, skip copy/compose/link until unignored
-    upagent:
-      offering_sets: [standard]  # optional replacement, not a merge with machine policy
 ```
 
 `just update` reads this file and runs every operation centrally against the paths it lists. Because the engine is never copied into a destination, it can never drift out of sync with a per-repo copy of itself.
@@ -116,12 +95,6 @@ destinations:
 - One-off: `just update --ignore <path-or-name>` (repeatable) or `just update --only <path-or-name>` (repeatable). Match the configured path, its expanded form, or its basename. An argument that matches nothing fails loud (exit 2) and names the unmatched value plus the configured paths.
 
 Copy, compose, link, check, reset, and descriptions honour the same skip. The global step (home skills, Pi runtime, herdr config) still runs; ignored dests contribute nothing to skill aggregation, and their existing home skill links are left in place. `just update` with no flags and no `ignore:` keys is unchanged.
-
-### Optional UpAgent offering sets
-
-UpAgent offering selection is a focused allowlist, not a generic YAML merge. The field may contain only code-approved set names. Omission means `[standard]`. A machine can opt in with `just configure --offering-sets standard,claudex`; `just configure -d /path/to/repo --offering-sets standard` gives that destination a replacement and removes ClaudeX there. Unknown, duplicate, empty, or malformed selections stop the update.
-
-The engine generates one deterministic `offerings.yaml` for each destination and one under `~/.shared-llm/generated/extensions/common/upagent/`. YAML can select approved sets only. Offering ids, harness commands, executables, models, providers, effort lists, completion semantics, health identities, management candidates, and preflights remain code-owned. UpAgent resolves the roster from the repository where the request starts, `$UPAGENT_CANONICAL_REPO` for the same git repo, the main checkout for a linked worktree, then the home runtime. A request `--cwd` only selects the worker directory; it does not replace the active roster with the target directory's destination policy. It does not silently fall back to another offering.
 
 > **Skill placement per harness** (`do-*` → Pi, `cc-*` → Claude, common → both) and how to verify it on any machine: see **[docs/HARNESS-ROUTING.md](docs/HARNESS-ROUTING.md)**.
 
@@ -142,7 +115,7 @@ Every destination's `.shared-llm/` is split into two trees with an explicit owne
    - everything else (**common**) → all harnesses (`.claude/skills` for Claude; symlinked into `~/.pi/agent/skills/` and `~/.agents/skills/` for Pi/Codex).
 
    Global dirs are used (not Pi's project-local `.pi/skills/`) because project-local skills load **only after a project is "trusted"** — that silently hid them. All destinations reconcile into each global dir together, so one never prunes another's links; a same-name collision across destinations warns (last wins). **Claude Code needs no link** — it reads `<repo>/.claude/` directly.
-4. **global** — reconciles home-owned state. It materializes the machine UpAgent offering roster (default `[standard]`, or the `upagent:` override) and installs home / all-projects skills, agents, and runtime when `global:` is set. See "The global step" below.
+4. **global** — reconciles home-owned state. It installs home skills, agents and runtime when `global:` is set. See "The global step" below.
 
 ### Recipe path resolution — one rule
 
@@ -213,14 +186,16 @@ The repo splits into the **source tree** (`.shared-llm/`) and the **engine + con
       agents/<name>.yaml          — recipe: one generic agent persona (roster count in Inventory)
     llm/pi/common/                — Pi harness runtime config (NOT a compose input; see below)
     llm/claude/common/            — Claude harness runtime config (NOT a compose input; see below)
-    extensions/common/upagent/    — UpAgent runtime plus code-owned offering-set renderer
-      offerings.d/                — approved `standard` and optional `claudex` declarations
-      offerings-management.yaml   — fixed lifecycle candidates, separate from set selection
+    extensions/common/
+      hubcore.py                  — shared worker runtime
+      rexhub/                     — local Rex workers
+      upagenthub/                 — local Herdr preview workers
+      herdr/                      — guarded Herdr lab sessions
     extensions/this_repo/         — tool-module extensions (pi-hub, tf); justfile-imported
 tools/
   harness.py                      — the ONE engine: compose + config-driven copy/compose/link/global
+  retired-outputs.json            — retired public paths and checksums of known generated files
   install-pi-extensions.sh        — `pi install` helper for the pinned third-party extensions
-  install-herdr.sh                — pin Herdr 0.9.5 (UpAgent hub; do not `herdr update`)
   install-misc.sh                 — Lavish, quota-axi, Impeccable, Plannotator (not kit-composed)
   t3-setup.sh                     — your own always-on T3 Code server, used from your phone
 justfile                          — init / configure / update, the building blocks, tests, and the Pi launch group
@@ -231,11 +206,8 @@ docs/
   T3-SETUP.md                     — set up your own T3 Code server (for people and agents)
   t3-setup.html                   — one-page picture of the T3 Code setup flow
   design/improvements.md          — historical Herdr lifecycle design proposal
-prompts/
-  UPDATE_UPAGENT_OFFERINGS.md     — maintainer prompt for adding/changing UpAgent offerings
 UPINSTALL.md                      — kit install-or-update guide for humans and LLMs
 SETUP-DESTINATION.md              — add one destination: file map, optional LLM-friendliness score, this_repo seed
-SETUP-SPECIALISTS.md              — dest-contextual UpAgent specialists (this-repo practice, hub overlay)
 ```
 
 **layers vs compose vs llm/pi:**
@@ -254,7 +226,7 @@ There is no scaffolding command — a destination is set up once, then driven by
 2. **Fill the `TEMPLATE.*` stubs** (see [SETUP-DESTINATION.md](SETUP-DESTINATION.md) Appendix), deleting the `TEMPLATE.` prefix from each as you finish it.
 3. **Register it:** `just configure -d /path/to/repo -l cc,pi` (add a `placeholders:` map to its entry in `~/.shared-llm.yaml` if any kit-synced layer carries a `{{TOKEN}}` — see [Placeholder convention](#placeholder-convention)).
 4. **Build it:** `just update` — this creates the `public/` tree from the kit and composes the outputs, including dest-owned nested `CLAUDE.md` / `AGENTS.md` recipes under `this_repo/compose/claude-md/` and `this_repo/compose/agents-md/`.
-5. **Import the tool-module justfiles** you intend to use into the repo's root justfile — starting with `import '.shared-llm/public/extensions/common/upagent/justfile'`, which the `/upagent-pipeline` skill needs. `just update` copies the modules in but does not wire them up; see [SETUP-DESTINATION.md](SETUP-DESTINATION.md).
+5. **Optional:** Import only the standalone tool modules you need into the repo's root justfile. Neither worker hub requires a justfile import.
 
 From then on, `just update` keeps every registered destination in sync: it rebuilds `public/` from the kit (your `this_repo/` tree is never touched), recomposes, and re-links. The generated `CLAUDE.md`, `AGENTS.md`, skill, and agent files land at the recipe `output:` paths, ready to commit.
 
@@ -328,14 +300,14 @@ A destination composes the **consumer-relevant** recipe groups: public root `CLA
 
 ## The global step — home skills + runtime
 
-`just update` (or `just global` on its own) materializes the machine-wide UpAgent offering policy, using `[standard]` unless `upagent:` overrides it. When `~/.shared-llm.yaml` also has a `global:` list, it installs the pieces that live in `$HOME` and apply across every project. Each is foreign-safe: it never clobbers a divergent or foreign file, leaving it untouched with a warning.
+When `~/.shared-llm.yaml` has a nonempty `global:` list, `just update` (or `just global` on its own) installs the pieces that live in `$HOME` and apply across every project. Each is foreign-safe: it never clobbers a divergent or foreign file, leaving it untouched with a warning.
 
-1. **General home skills** — composes the `global/` recipes (`python`, `nextjs`, `backend`, `golang`, `herdr`, `drawio`, `create-html`) and the routed slash-command skills, syncs each into the durable per-machine generated tree (`~/.shared-llm/generated/skills/`), and **symlinks** it into the home skill dir every wanted harness reads: `~/.claude/skills/`, `~/.pi/agent/skills/`, `~/.agents/skills` (Codex). `readlink` on any home skill answers "generated or handwritten"; a byte-identical pre-existing copy from the old copy mechanism is upgraded to a link in place. The workflow commands are `/do-convert` on Pi, `/cc-convert` on Claude Code, and Claude-only `/hil`. The kit ships no planning command: settle the plan in the terminal or on a `lavish` page and save it as `plan.md`.
+1. **General home skills** — composes the `global/` recipes (`python`, `nextjs`, `backend`, `golang`, `herdr`, `drawio`, `create-html`) and the routed slash-command skills, syncs each into the durable per-machine generated tree (`~/.shared-llm/generated/skills/`), and **symlinks** it into the home skill dir every wanted harness reads: `~/.claude/skills/`, `~/.pi/agent/skills/`, `~/.agents/skills` (Codex). `readlink` on any home skill answers "generated or handwritten"; a byte-identical pre-existing copy from the old copy mechanism is upgraded to a link in place.
 2. **The generic agents** — composes the `agents/` recipes (roster and count in the Inventory section), syncs each persona into `~/.shared-llm/generated/agents/`, and symlinks it into the home agent dirs: `~/.claude/agents/` and `~/.pi/agent/agents/`. Codex has no user-agent directory, so agents skip it — the engine never invents one.
 3. **Pi runtime** — copies the bundled Pi extensions, agent personas, and themes into `~/.shared-llm/generated/` and symlinks them from there into `~/.pi/` (reconciling: create / re-point / prune), and scaffolds `~/.pi/agent/settings.json` from the template only if absent.
 4. **Claude runtime** — copies the generic hooks and the statusline into the generated tree and links them into `~/.claude/hooks/` and `~/.claude/statusline.sh`, and scaffolds `~/.claude/settings.json` from `settings.template.json` only if absent — settings stays a **real file** on purpose: Claude Code mutates it at runtime, and a rename-style save would silently replace a symlink.
-5. **Herdr config** — deploys `herdr-config.toml` the same way, as a generated copy linked at `~/.config/herdr/config.toml`: creates/repoints links managed by this kit and leaves a foreign real file or link untouched with a loud warning. That file does not install the `herdr` binary. Pin **0.9.5** with `just herdr-pin`; other versions are outside this port.
-6. **UpAgent offering roster** — always materializes the machine-selected, code-validated roster at `~/.shared-llm/generated/extensions/common/upagent/offerings.yaml`, even when no global harness is selected, so repository-independent calls have the same explicit machine policy.
+5. **Herdr config** — deploys `herdr-config.toml` the same way, as a generated copy linked at `~/.config/herdr/config.toml`: creates/repoints links managed by this kit and leaves a foreign real file or link untouched with a loud warning. The kit manages the config only. Dotfiles manage the binary.
+6. **Worker runtime** — copies `hubcore.py` and the enabled `rexhub/` and `upagenthub/` modules into `~/.shared-llm/generated/extensions/common/`. The skills call those files directly. No `PATH` change is needed.
 
 Home links always point into `~/.shared-llm/generated/`, never into the kit checkout, so moving or deleting the repository never breaks a live runtime.
 
@@ -349,7 +321,7 @@ Pi loads a **global** skill before a repo-local one of the same name and keeps t
 
 ### Reusable specialist skills and agents
 
-The global step also installs reusable Draw.io and Create HTML skills, and generic agents for ClickHouse, Kafka, Lucidchart, Draw.io and Create HTML. Claude Code and Pi receive both global skills and agent personas. Codex/`cursor` receive the global skills through `~/.agents/skills/`; this kit does not create a Codex agent-persona directory, so UpAgent is the routed way to use the matching specialist persona. Lucidchart authentication belongs in user-local harness settings (OAuth MCP for interactive use, user-local API/MCP credentials for unattended use). Draw.io output uses semantic `.drawio` XML validation before delivery. Create HTML owns static presentation artifacts; frontend applications and browser-only automation stay with `frontend` and `playwright-cli`.
+The global step also installs reusable Draw.io and Create HTML skills, and generic agents for ClickHouse, Kafka, Lucidchart, Draw.io and Create HTML. Claude Code and Pi receive both global skills and agent personas. Codex/`cursor` receive the global skills through `~/.agents/skills/`; this kit does not create a Codex agent-persona directory, so when hiring through `/rexhub` or `/upagenthub`, tell the worker which persona file to read. Lucidchart authentication belongs in user-local harness settings (OAuth MCP for interactive use, user-local API/MCP credentials for unattended use). Draw.io output uses semantic `.drawio` XML validation before delivery. Create HTML owns static presentation artifacts; frontend applications and browser-only automation stay with `frontend` and `playwright-cli`.
 
 ## Inventory
 
@@ -374,13 +346,12 @@ Per-repo skills — composed into a destination's `.claude/skills/<name>/SKILL.m
 | `python` | General Python conventions. Use when writing, reviewing, or scaffolding Python code — covers modern… |
 | `update-shared-llm` | Update shared-llm skills, agents, CLAUDE.md/AGENTS.md rules, or layers. Edit source layers/recipes,… |
 
-### Generic agents (48)
+### Generic agents (38)
 
 Brand-free agent personas the global step copies into `~/.claude/agents/` and `~/.pi/agent/agents/`. Adopt them as-is — they contain no project-specific references.
 
 | Name | Description |
 | --- | --- |
-| `adversarial-evaluator` | Mandatory end-of-phase adversarial gate for a completed plan phase. Reviews finished work against… |
 | `architecture` | Use for read-only PR architecture review, module design, or package scaffolding. Covers boundaries,… |
 | `aws` | AWS infrastructure and operations specialist for architecture, IAM, networking, MSK provisioning,… |
 | `backend` | Use for backend services, APIs, worker handlers, tests, and fail-loud error handling. Kafka client… |
@@ -396,15 +367,11 @@ Brand-free agent personas the global step copies into `~/.claude/agents/` and `~
 | `drawio` | Draw.io specialist for native .drawio XML authoring/editing, semantic validation, preservation, and… |
 | `frontend` | Use when building or modifying the frontend — pages, components, auth flows, or data fetching. |
 | `github` | GitHub specialist for repository state, issues, pull requests, Actions, and evidence-backed… |
-| `intake-clerk` | Normalizes imperfect broker envelopes without inventing or changing task, addressee, or execution… |
 | `kafka` | Kafka specialist for topics, partitions, producers, consumers, delivery semantics, Connect/Streams,… |
 | `lucidchart` | Lucidchart specialist for MCP-backed diagram creation/inspection, Standard Import fallback, setup… |
-| `model-picker` | Read-only staffing advisor: classifies one piece of work into a kind from the staffing guide and… |
 | `monorepo-pkgs` | Read-only governance auditor for Python monorepo packages: scaffolding, best practices, utility… |
 | `monorepo-python` | Project-specific Python agent for a monorepo. Use when working on Python packages or deployable… |
-| `phase-evaluator` | Optional independent evaluator for one plan phase. Reviews durable stage evidence from a fresh… |
 | `plan-adversary` | Read-only adversarial reviewer for approved candidate plans. Challenges feasibility, missing… |
-| `plan-watchdog` | Optional plan-phase conformance advisor. Reviews durable evidence for a managed phase and returns… |
 | `planner` | Writes one small tracer-bullet implementation plan for a single issue from its issue and research… |
 | `playwright-cli` | Use for end-to-end browser tests and interactive browser-driving sessions. Static HTML creation… |
 | `pr-architecture` | Review changed ownership, dependency direction, lifecycle, and component contracts against accepted… |
@@ -422,33 +389,19 @@ Brand-free agent personas the global step copies into `~/.claude/agents/` and `~
 | `researcher` | Bounded read-only investigator for one issue. Reads the issue inside the given worktree and writes… |
 | `reviewer` | Independent read-only reviewer for code, infrastructure, plans, and durable execution evidence. |
 | `security` | Use for read-only PR security review, or auth, access-control, and secrets implementation. Review… |
-| `team-pulse` | Mechanical result watcher for a plan run. Polls one durable result path and alerts its assigned… |
 | `terraform` | Terraform infrastructure specialist that writes and validates IaC, produces plans, and gates… |
-| `upagent-account-manager` | Dedicated LLM lifecycle owner for one UpAgent request; validates configuration and explains… |
-| `upagent-checker` | Short-lived advisory observer that interprets one bounded UpAgent pane/process/result evidence… |
-| `upagent-rescuer` | Short-lived advisory salvage assessor hired only for contradictory evidence about a vanished… |
-| `upagent-sentinel` | Per-request UpAgent supervision pane, duty-bound to exactly one worker from liftoff to closeout;… |
 
-### Slash-command skills (43)
+### Slash-command skills (25)
 
-Routed slash-command skills — `do-*` symlinks to Pi only, `cc-*` stays Claude-only. `cc/do-convert --herdr` and Claude-only `/hil` are the primary workflow surface. Other common skills ship to every configured harness. Composed into a destination's `.claude/skills/<name>/SKILL.md`.
+Routed slash-command skills — `do-*` symlinks to Pi only, `cc-*` stays Claude-only. Common commands such as `/rexhub` and `/upagenthub` ship to every configured harness. Composed into a destination's `.claude/skills/<name>/SKILL.md`.
 
 | Name | Description |
 | --- | --- |
 | `audit-bugs` | Audit correctness bugs without editing the application or publishing issues. Discover candidates,… |
 | `blast-radius` | Find what a change could break somewhere else before it ships, beyond the diff, and prove the one… |
-| `cc-convert` | Claude Code converter: `/cc-convert --herdr <plan.md>` idempotently decomposes an approved big plan… |
-| `cc-convert-pattern-10` | Separate a plan into work phases and Pattern 10 YAML workflow assignments, grading each phase easy,… |
-| `cc-convert-pattern-20` | Separate a plan into work phases and Pattern 20 YAML workflow assignments, grading each phase easy,… |
 | `codex-delegate` | Delegate a routine coding, refactor, investigation, or review slice to Codex CLI as a peer… |
-| `do-convert` | Pi converter: `/do-convert --herdr <plan.md>` idempotently decomposes an approved big plan into… |
-| `do-convert-pattern-10` | Separate a plan into work phases and Pattern 10 YAML workflow assignments, grading each phase easy,… |
-| `do-convert-pattern-20` | Separate a plan into work phases and Pattern 20 YAML workflow assignments, grading each phase easy,… |
 | `fail-loud` | Cross-language rule against silent failure. Apply when writing or reviewing any error handling —… |
-| `hil` | Human-in-the-loop Claude Code proxy for Flow 1 under HERDR_ENV=1. Relays between the human… |
-| `phase-leader` | Run one canonical plan phase in a cockpit pane under HERDR_ENV=1. Validates route safety, places… |
 | `plain-speech` | How to talk to the user: repo ubiquitous language from CONTEXT.md, Simplified Technical English… |
-| `plan-implementer` | Whole-plan controller for Flow 1. Reads an approved plan.md, hires UpAgent workers for slices, and… |
 | `playwright-cli` | Automates browser interactions for testing, forms, screenshots, and extraction. Static HTML… |
 | `pr-architecture` | Review changed ownership, dependency direction, lifecycle, and component contracts against accepted… |
 | `pr-compatibility` | Review changed API, CLI, configuration, event, and persisted contracts against declared support… |
@@ -463,19 +416,10 @@ Routed slash-command skills — `do-*` symlinks to Pi only, `cc-*` stays Claude-
 | `pr-tests` | Map a pinned PR's behavior to real entry points and meaningful assertions. Distinguish static… |
 | `qa` | Interactive QA session where the user reports bugs conversationally. Clarifies, explores for… |
 | `refactor-safe` | Refactor existing code without changing behavior: characterize the unchanged implementation first,… |
-| `rexhub` | Delegate one bounded task to one sub-agent (Claude Code, Codex, Pi or Cursor) in a Rex block with… |
+| `rexhub` | Delegate a task in a Rex block with `rexhub`. Run Claude Code, Codex or Pi headlessly, resume the… |
 | `security` | Generic security best practices. Use when implementing auth flows, secrets management, IAM… |
-| `tui-control` | Internal TUI plan controller for a checked plan.md and route.yaml under HERDR_ENV=1. Runs phase… |
 | `unslop` | Cut AI tells from any writing and add human voice. Apply to every user-facing document, report,… |
-| `upagent-cancel` | Authenticate and cancel one active UpAgent request at any lifecycle point using its existing… |
-| `upagent-cleanup` | Dry-run or explicitly apply terminal-only UpAgent history pruning while retaining auditable,… |
-| `upagent-get` | Read one UpAgent request's state, retained result, receipt, and typed artifact pointers, including… |
-| `upagent-ls` | List active, terminal, or all requests known to the canonical machine-local UpAgent Recruiter… |
-| `upagent-offering` | Add or change public UpAgent offerings in the llm-config-setup kit, verify model IDs, update the… |
-| `upagent-pattern-10` | Run an approved plan with one named YAML workflow per phase through Pattern 1 (HIL relay plus… |
-| `upagent-pattern-20` | Run an approved plan with one named YAML workflow per phase from the pane you are in: the HIL hires… |
-| `upagent-pipeline` | Run one issue-sized change end to end through a registry pipeline: optional research and plan… |
-| `upagent-run` | Run one UpAgent task through default Herdr panes or explicit Linux-local Claude `--headless`, with… |
+| `upagenthub` | Delegate one worker in a local Herdr preview pane with upagenthub. Run Claude, Codex, Pi or Cursor… |
 | `wait-what` | Stop. That last message did not land: re-pitch it in plain speech. |
 | `writing-for-agents` | Writing documents for agents: concise routing pointers, progressive disclosure, completion… |
 <!-- END:inventory -->

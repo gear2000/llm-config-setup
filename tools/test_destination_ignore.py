@@ -98,7 +98,6 @@ def _configure_ns(**overrides):
         list=None,
         global_list=None,
         exclude=None,
-        offering_sets=None,
         ignore=False,
         unignore=False,
     )
@@ -323,12 +322,10 @@ def test_manifest_skill_collision_prefers_active_destination_over_ignored_prior(
 def test_global_still_runs_when_every_destination_is_ignored(tmp_path: Path) -> None:
     m = _load()
     home, kept, skipped = _two_dests(tmp_path, m)
-    _minimal_kit(m, tmp_path)
     m.save_config(
         {
             "source": str(m.DEFAULT_SOURCE),
-            "global": [],
-            "upagent": {"offering_sets": ["standard"]},
+            "global": ["cc"],
             "destinations": [
                 {"path": str(kept), "harnesses": ["cc"], "ignore": True},
                 {"path": str(skipped), "harnesses": ["cc"], "ignore": True},
@@ -338,8 +335,7 @@ def test_global_still_runs_when_every_destination_is_ignored(tmp_path: Path) -> 
 
     m.cmd_update(_update_ns())
 
-    roster = home / ".shared-llm/generated/extensions/common/upagent/offerings.yaml"
-    assert roster.is_file()
+    assert (home / ".claude/skills/rexhub/SKILL.md").is_file()
     propagated = ".shared-llm/public/layers/llm/common/new-common.md"
     assert not (kept / propagated).exists()
     assert not (skipped / propagated).exists()

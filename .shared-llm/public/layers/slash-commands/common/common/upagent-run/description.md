@@ -1,1 +1,0 @@
-Run one UpAgent task through default Herdr panes or explicit Linux-local Claude `--headless`, with a 1–120 minute duration; pane mode also supports managed `--keep-open` review. Summarize typed result artifacts.

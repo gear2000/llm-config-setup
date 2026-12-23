@@ -349,7 +349,7 @@ def _agent_fixture(
 def test_agent_recipe_without_model_omits_model_frontmatter(tmp_path: Path) -> None:
     """An agent recipe with no `model:` composes cleanly and emits no `model:` line —
     so the agent's LLM is chosen per run (e.g. by a route profile), never hardwired.
-    This guards the ClaudeAgent optional-`model:` branch (adversarial-evaluator)."""
+    This guards the ClaudeAgent optional-`model:` branch."""
     shared, target, recipe = _agent_fixture(tmp_path, "no-model-agent", model=None)
     _compose(shared, target, recipe)
     text = (target / ".claude/agents/no-model-agent.md").read_text()

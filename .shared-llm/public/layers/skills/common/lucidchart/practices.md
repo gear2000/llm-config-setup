@@ -5,7 +5,7 @@ Use these rules for Lucidchart work. Never place credentials in repository files
 ## Supported execution paths
 
 1. **Interactive harness:** use the official Lucid MCP endpoint `https://mcp.lucid.app/mcp` with OAuth configured in user-local harness settings. If the organization requires admin enablement, tell the user to enable Lucid MCP for the account first.
-2. **Unattended UpAgent:** check whether the hired harness inherited a working Lucid MCP connection. If not, stop and provide non-secret setup instructions. Autonomous API-key MCP configuration may live only in user-local settings.
+2. **Worker hired through `/rexhub` or `/upagenthub`:** check whether the hired harness inherited a working Lucid MCP connection. If not, stop and provide non-secret setup instructions. Autonomous API-key MCP configuration may live only in user-local settings.
 
 ## Standard Import fallback
 

@@ -4,7 +4,7 @@
 
 This `AGENTS.md` is the Codex contract. Do not invoke native subagents, Task agents, teams, or nested harnesses unless the human authorized it for this task. A skill or plan that suggests delegation is not authorization. If none, do the work here or ask.
 
-When authorized, stay in that scope. Do not recursively delegate. An UpAgent worker returns `blocked` instead of hiring another worker.
+When authorized, stay in that scope. Do not recursively delegate. A worker hired through `/rexhub` or `/upagenthub` reports a blocker instead of hiring another worker.
 
 ## Skills
 

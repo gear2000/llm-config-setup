@@ -2,8 +2,8 @@
 #
 # HOW IT WORKS
 # ─────────────
-# `/upagent-pipeline` writes its run log, plan.md and any plan.html into a
-# directory you control. You then open the HTML file in a browser to read it.
+# `.shared-llm/public/llm/common/common/planish_resolve.py` selects a work-log
+# directory. Save your plan there if you want to serve it for browser review.
 #
 # Two things must be configured together:
 #
@@ -29,7 +29,7 @@
 #      work_log:
 #        dir: /home/<you>/my-project/docs/plans/{date}/{slug}
 #
-#    planning will write:
+#    Example files:
 #      /home/<you>/my-project/docs/plans/2026-06-29/redesign-auth/plan.md
 #      /home/<you>/my-project/docs/plans/2026-06-29/redesign-auth/plan.html
 #

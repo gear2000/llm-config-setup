@@ -54,7 +54,6 @@ from __future__ import annotations
 import argparse
 import collections
 import hashlib
-import importlib.util
 import io
 import json
 import os
@@ -461,6 +460,7 @@ class Composer:
         # {{TOKEN}} placeholders. Empty for the low-level compose CLI and the
         # kit's own self-compose (whose layers carry no placeholders).
         self.placeholders = placeholders or {}
+        self.declared_outputs: set[Path] = set()
         self.skill_handler = ClaudeSkill()
         self.agent_handler = ClaudeAgent()
         self.claude_md_handler = ClaudeMd()
@@ -553,6 +553,7 @@ class Composer:
     def compose_one(self, yaml_path: Path) -> None:
         """Process a single compose YAML."""
         data = load_compose_yaml(yaml_path)
+        self.declared_outputs.add(self.resolve_output(data["output"]))
         compose_type = self._resolve_type(data)
 
         # Structured/verbatim types bypass the markdown concatenation flow.
@@ -664,6 +665,7 @@ class Composer:
             if not skill_dir.is_dir() or skill_dir.name.startswith("."):
                 continue
             dest = self.output / ".claude" / "skills" / skill_dir.name
+            self.declared_outputs.add(dest / "SKILL.md")
             print(f"  standalone-skill: {skill_dir.name} -> {dest}")
             if dest.exists():
                 shutil.rmtree(dest)
@@ -1152,58 +1154,6 @@ ENGINE_ROOT = Path(__file__).resolve().parent.parent
 # plumbing routes by harness, cursor rides the codex path (see
 # wants_codex_surface / _codex_surface_tokens). No cursor-specific dirs exist.
 VALID_HARNESSES = ("cc", "pi", "codex", "cursor")
-UPAGENT_ROSTER_REL = Path("extensions/common/upagent/offerings.yaml")
-_UPAGENT_OFFERINGS_MODULE: Any | None = None
-
-
-def _upagent_offerings_module() -> Any:
-    """Load the code-owned offering-set policy from this kit checkout."""
-    global _UPAGENT_OFFERINGS_MODULE
-    if _UPAGENT_OFFERINGS_MODULE is not None:
-        return _UPAGENT_OFFERINGS_MODULE
-    path = ENGINE_ROOT / ".shared-llm/public/extensions/common/upagent/offerings.py"
-    spec = importlib.util.spec_from_file_location("llm_config_setup_offerings", path)
-    if spec is None or spec.loader is None:
-        sys.exit(f"error: could not load UpAgent offering policy: {path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    _UPAGENT_OFFERINGS_MODULE = module
-    return module
-
-
-def _validated_upagent_block(value: object, where: str) -> tuple[str, ...]:
-    offerings = _upagent_offerings_module()
-    if not isinstance(value, dict):
-        sys.exit(f"error: {where}.upagent must be a mapping")
-    unknown = sorted(set(value) - {"offering_sets"})
-    if unknown:
-        sys.exit(f"error: {where}.upagent has unknown keys: {', '.join(unknown)}")
-    if "offering_sets" not in value:
-        sys.exit(f"error: {where}.upagent must define offering_sets")
-    raw_sets = value["offering_sets"]
-    try:
-        return tuple(offerings.normalize_offering_sets(raw_sets))
-    except offerings.OfferingError as error:
-        raise SystemExit(f"error: {where}: {error}") from error
-
-
-def selected_offering_sets(
-    cfg: dict[str, Any], destination: dict[str, Any] | None = None
-) -> tuple[str, ...]:
-    offerings = _upagent_offerings_module()
-    machine = (
-        _validated_upagent_block(cfg["upagent"], "config")
-        if "upagent" in cfg
-        else tuple(offerings.DEFAULT_SETS)
-    )
-    if destination is None or "upagent" not in destination:
-        return machine
-    return _validated_upagent_block(destination["upagent"], "destination")
-
-
-def has_configured_update_work(cfg: dict[str, Any]) -> bool:
-    return bool(cfg["destinations"] or cfg["global"] or "upagent" in cfg)
 
 
 def destination_ignored(destination: dict) -> bool:
@@ -1348,60 +1298,6 @@ def destination_home_links_for_manifest(
     return links
 
 
-def _write_if_changed(path: Path, content: str) -> bool:
-    # A leaf symlink is not a managed generated file even when its target has
-    # equal bytes. Replace the link itself instead of adopting its external target.
-    if path.is_file() and not path.is_symlink() and path.read_text() == content:
-        return False
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary_name = tempfile.mkstemp(
-        dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp"
-    )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write(content)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary_name, path)
-    except BaseException:
-        with suppress(OSError):
-            os.unlink(temporary_name)
-        raise
-    _fsync_dir(path.parent)
-    return True
-
-
-def kit_checkout_roster() -> Path:
-    """The kit checkout's own gitignored roster; a hub run from the kit reads it first.
-
-    SHARED_LLM_KIT_ROSTER redirects it so tests never rewrite the live checkout copy.
-    """
-    override = os.environ.get("SHARED_LLM_KIT_ROSTER")
-    if override:
-        return Path(override)
-    return ENGINE_ROOT / ".shared-llm" / PUBLIC_DIR / UPAGENT_ROSTER_REL
-
-
-def materialize_offering_roster(selected_sets: tuple[str, ...], target: Path) -> bool:
-    # Home rosters live in the managed generated tree. Apply the same symlink
-    # and ownership guard as every other generated artifact before writing.
-    try:
-        target.relative_to(generated_root())
-    except ValueError:
-        pass
-    else:
-        _require_generated_path(target)
-    offerings = _upagent_offerings_module()
-    source_dir = ENGINE_ROOT / ".shared-llm/public/extensions/common/upagent"
-    try:
-        rendered = offerings.render_roster(selected_sets, source_dir)
-    except offerings.OfferingError as error:
-        raise SystemExit(
-            f"error: could not render UpAgent offering roster: {error}"
-        ) from error
-    return _write_if_changed(target, rendered)
-
-
 def wants_codex_surface(harnesses) -> bool:
     """True when a harness list requires the Codex deployment surface
     (AGENTS.md + ~/.agents/skills). Both the codex CLI and the Cursor Agent
@@ -1421,8 +1317,7 @@ COMMON_ROOTS = (
     "llm/claude/common",
     "llm/common/common",
     "llm/pi/common",
-    # Public tool-module extensions (justfile-imported dirs like upagent/ and the
-    # ported specialist/): kit-owned, synced to a destination's public/extensions/common/.
+    # Public extensions are synced to a destination's public/extensions/common/.
     # Repo-owned tool modules stay under extensions/this_repo/ and are never synced.
     "extensions/common",
 )
@@ -1431,7 +1326,25 @@ COMMON_ROOTS = (
 # collect local build artifacts, and the hub may hold additive layers). Copy
 # deletes exactly these from the hub and from every destination's public/, so a
 # file the kit retired is not copied back.
+#
+# Snapshot at 3a748d5. Destination outputs have no manifest: require an exact
+# SHA-256 match to the composed or tracked file (some personas differed).
+RETIRED = json.loads((ENGINE_ROOT / "tools/retired-outputs.json").read_text())
+RETIRED_SKILLS = {
+    Path(rel).parent.name for rel in RETIRED["outputs"] if rel.endswith("/SKILL.md")
+}
+# Patterns 10 and 20 shipped the same bundle. Pattern 0 used separate Markdown
+# workflows. Never use one skill's resource fingerprints to clean another.
+RETIRED_WORKFLOWS = {
+    "upagent-pattern-0": RETIRED["pattern_0_workflows"],
+    "upagent-pattern-10": RETIRED["workflows"],
+    "upagent-pattern-20": RETIRED["workflows"],
+}
 RETIRED_COMMON_RELS = (
+    *RETIRED["common"],
+    "extensions/common/herdr/LAB095.md",
+    "extensions/common/herdr/isolated_lab.py",
+    "extensions/common/herdr/isolated_lab_test.py",
     "layers/llm/common/common/ascii-communication.md",
     "layers/llm/common/common/plain-english.md",
     "layers/llm/common/common/unslop.md",
@@ -1613,11 +1526,13 @@ def load_config() -> dict:
         isinstance(destination, dict) for destination in cfg["destinations"]
     ):
         sys.exit("error: config destinations must be a list of mappings")
-    selected_offering_sets(cfg)
-    for index, destination in enumerate(cfg["destinations"], start=1):
+    for destination in cfg["destinations"]:
         destination_ignored(destination)
-        if "upagent" in destination:
-            _validated_upagent_block(destination["upagent"], f"destinations[{index}]")
+    # The next configure saves the migration. Update never rewrites user YAML.
+    for section in (cfg, *cfg["destinations"]):
+        legacy = section.get("upagent")
+        if isinstance(legacy, dict) and set(legacy) == {"offering_sets"}:
+            del section["upagent"]
     return cfg
 
 
@@ -1661,19 +1576,11 @@ def _print_config(cfg: dict) -> None:
     print(f"  source: {cfg['source']}")
     print(f"  global: {', '.join(cfg['global']) or '(none)'}")
     print(f"  exclude: {', '.join(cfg.get('exclude', [])) or '(none)'}")
-    print(f"  upagent offering sets: {', '.join(selected_offering_sets(cfg))}")
     if not cfg["destinations"]:
         print("  destinations: (none)")
     for d in cfg["destinations"]:
-        replacement = (
-            f"  upagent=[{', '.join(selected_offering_sets(cfg, d))}]"
-            if "upagent" in d
-            else ""
-        )
         ignored = "  (ignored)" if destination_ignored(d) else ""
-        print(
-            f"  dest: {d['path']}  [{', '.join(d.get('harnesses', []))}]{replacement}{ignored}"
-        )
+        print(f"  dest: {d['path']}  [{', '.join(d.get('harnesses', []))}]{ignored}")
 
 
 def cmd_configure(args: argparse.Namespace) -> None:
@@ -1694,28 +1601,13 @@ def cmd_configure(args: argparse.Namespace) -> None:
         cfg["exclude"] = [
             p.strip().strip("/") for p in args.exclude.split(",") if p.strip()
         ]
-    offering_sets_arg = getattr(args, "offering_sets", None)
-    parsed_offering_sets = None
-    if offering_sets_arg is not None:
-        raw_sets = [
-            item.strip() for item in offering_sets_arg.split(",") if item.strip()
-        ]
-        offerings = _upagent_offerings_module()
-        try:
-            parsed_offering_sets = list(offerings.normalize_offering_sets(raw_sets))
-        except offerings.OfferingError as error:
-            raise SystemExit(f"error: {error}") from error
     if args.dest:
         path = str(Path(args.dest).expanduser().resolve())
         requested_harnesses = parse_harnesses(args.list) if args.list else None
         for d in cfg["destinations"]:
             if d.get("path") == path:
-                # Setting only a destination offering-set replacement must not
-                # silently reset its existing harness list to the configure default.
                 if requested_harnesses is not None:
                     d["harnesses"] = requested_harnesses
-                if parsed_offering_sets is not None:
-                    d["upagent"] = {"offering_sets": parsed_offering_sets}
                 if want_ignore:
                     d["ignore"] = True
                 if want_unignore:
@@ -1724,13 +1616,9 @@ def cmd_configure(args: argparse.Namespace) -> None:
         else:
             harnesses = requested_harnesses or ["cc", "pi"]
             destination: dict[str, Any] = {"path": path, "harnesses": harnesses}
-            if parsed_offering_sets is not None:
-                destination["upagent"] = {"offering_sets": parsed_offering_sets}
             if want_ignore:
                 destination["ignore"] = True
             cfg["destinations"].append(destination)
-    elif parsed_offering_sets is not None:
-        cfg["upagent"] = {"offering_sets": parsed_offering_sets}
     save_config(cfg)
     print(f"{'updated' if existed else 'created'} {CONFIG_PATH}")
     _print_config(cfg)
@@ -1757,7 +1645,7 @@ def cmd_init(args: argparse.Namespace) -> None:
         "init: all prerequisites present. Next: `just configure -s ~/.shared-llm`, `just configure -g cc,pi`, then `just update`."
     )
     print(
-        "init: pin Herdr 0.9.5 with `just herdr-pin` (do not `herdr update`; other Herdr versions are untested)."
+        "init: dotfiles manage `herdr` on PATH. Check `herdr --version` for 0.9.5-preview.2026-12-05-47171967debc or newer."
     )
     print(
         "init: for the Pi harness, `npm install -g @earendil-works/pi-coding-agent` then `just pi-extensions`."
@@ -1863,7 +1751,7 @@ def _iter_common_rels(shared: Path, exclude_rels: frozenset[str] = frozenset()):
             rel = p.relative_to(shared)
             if "this_repo" in rel.parts or _is_artifact_rel(rel):
                 continue
-            if str(rel) in exclude_rels:
+            if str(rel) in exclude_rels or str(rel) in RETIRED_COMMON_RELS:
                 continue
             yield rel
 
@@ -1940,12 +1828,17 @@ def _prune_hub_slash_command_layers(kit_shared: Path, hub: Path, log: RunLog) ->
     return removed
 
 
+def _regular_kit_file(path: Path) -> bool:
+    """Never retire a symlink or follow one into an unowned tree."""
+    return path.is_file() and path.resolve() == path.absolute()
+
+
 def _remove_retired_common_files(root: Path, log: RunLog) -> int:
     """Delete the files named in RETIRED_COMMON_RELS from one hub or public/ tree."""
     removed = 0
     for rel in RETIRED_COMMON_RELS:
         path = root / rel
-        if path.is_file():
+        if _regular_kit_file(path):
             path.unlink()
             removed += 1
             log(f"    - removed retired kit file: {path}")
@@ -2121,13 +2014,6 @@ def do_copy(cfg: dict, log: RunLog) -> None:
             f"  {name} public recipes: {r['new']} new, {r['changed']} updated, "
             f"{r['same']} unchanged, {r['pruned']} pruned, {r['skipped']} skipped"
         )
-        roster_target = dest_shared / PUBLIC_DIR / UPAGENT_ROSTER_REL
-        selected_sets = selected_offering_sets(cfg, d)
-        changed = materialize_offering_roster(selected_sets, roster_target)
-        log.always(
-            f"  {name} UpAgent offerings: {', '.join(selected_sets)} "
-            f"({'updated' if changed else 'unchanged'})"
-        )
 
 
 # --- compose (config-driven, per destination) ------------------------------
@@ -2166,16 +2052,23 @@ PI_ONLY_SKILLS_DIR = ".pi-skills"
 
 
 def _declared_skill_names(dest: Path, prefix: str) -> set[str]:
-    """Return composer-managed slash-command skill names with ``prefix``."""
+    """Return recipe and standalone skill names with ``prefix``."""
     names: set[str] = set()
     shared = dest / ".shared-llm"
+    standalone = shared / THIS_REPO_DIR / "skills"
+    if standalone.is_dir():
+        names.update(
+            d.name
+            for d in standalone.iterdir()
+            if d.name.startswith(prefix) and (d / "SKILL.md").is_file()
+        )
     for compose_root in (
         shared / PUBLIC_DIR / "compose",
         shared / THIS_REPO_DIR / "compose",
     ):
         if not compose_root.is_dir():
             continue
-        for recipe in compose_root.rglob("*.yaml"):
+        for recipe in (*compose_root.rglob("*.yaml"), *compose_root.rglob("*.yml")):
             try:
                 data = yaml.safe_load(recipe.read_text())
             except yaml.YAMLError:
@@ -2185,6 +2078,70 @@ def _declared_skill_names(dest: Path, prefix: str) -> set[str]:
                 if isinstance(name, str) and name.startswith(prefix):
                     names.add(name)
     return names
+
+
+def _remove_retired_file(path: Path, hashes: list[str], log: RunLog) -> bool:
+    if not _regular_kit_file(path):
+        return False
+    if hashlib.sha256(path.read_bytes()).hexdigest() not in hashes:
+        log.always(f"  kept modified or handwritten file: {path}")
+        return False
+    path.unlink()
+    log(f"    - removed retired output: {path}")
+    return True
+
+
+def _prune_retired_home_copies(log: RunLog) -> None:
+    """Before 39d8aba the global installer copied files, without a manifest.
+
+    Only check the names and harness directories that installer actually used.
+    Later deployments are links and remain the manifest's responsibility.
+    """
+    for base, names in RETIRED["legacy_home"].items():
+        kind = Path(base).name  # skills or agents, both staged under .claude/
+        for name in names:
+            file = f"{name}/SKILL.md" if kind == "skills" else name
+            hashes = RETIRED["outputs"][f".claude/{kind}/{file}"]
+            path = HOME / base / file
+            if not _remove_retired_file(path, hashes, log):
+                continue
+            if kind == "skills" and not any(path.parent.iterdir()):
+                path.parent.rmdir()
+
+
+def _prune_retired_outputs(dest: Path, declared: set[Path], log: RunLog) -> None:
+    """Local recipes and standalone skills win. Never sweep a skill directory."""
+
+    def remove(path: Path, hashes: list[str]) -> bool:
+        return path not in declared and _remove_retired_file(path, hashes, log)
+
+    for rel, hashes in RETIRED["outputs"].items():
+        path = dest / rel
+        if path in declared:
+            continue
+        if path.name != "SKILL.md":
+            remove(path, hashes)
+            continue
+        skill = path.parent
+        if skill.name.startswith("do-"):
+            # An interrupted compose can leave the pre-routing copy too.
+            routed = dest / PI_ONLY_SKILLS_DIR / skill.name
+            if remove(routed / "SKILL.md", hashes) and not any(routed.iterdir()):
+                routed.rmdir()
+        if not remove(path, hashes):
+            continue
+        if skill.name in RETIRED_WORKFLOWS:
+            workflows = skill / "workflows"
+            for name, digests in RETIRED_WORKFLOWS[skill.name].items():
+                remove(workflows / name, digests)
+            if (
+                workflows.is_dir()
+                and not workflows.is_symlink()
+                and not any(workflows.iterdir())
+            ):
+                workflows.rmdir()
+        if not any(skill.iterdir()):
+            skill.rmdir()
 
 
 def _prune_removed_cc_skills(dest: Path, log: RunLog) -> int:
@@ -2198,6 +2155,7 @@ def _prune_removed_cc_skills(dest: Path, log: RunLog) -> int:
         if (
             stale.is_dir()
             and stale.name.startswith("cc-")
+            and stale.name not in RETIRED_SKILLS
             and stale.name not in declared
         ):
             shutil.rmtree(stale)
@@ -2211,9 +2169,6 @@ def _prune_removed_cc_skills(dest: Path, log: RunLog) -> int:
 # never removed.
 LEGACY_RUNNER_SKILL_MARKERS = {
     "team": ("ask_brain", "meta-orchestrator"),
-    "meta-cc-plan-and-grill": ("name: meta-cc-plan-and-grill",),
-    "meta-plan-check": ("name: meta-plan-check",),
-    "meta-plan-convert": ("name: meta-plan-convert",),
     "grill-me": ("name: grill-me\ndescription: Interview the user about a plan or design until shared",),
     "prd-to-plan": ("name: prd-to-plan\ndescription: Turn a PRD into a multi-phase implementation plan",),
 }
@@ -2252,6 +2207,8 @@ def _route_do_skills(dest: Path, log: RunLog) -> int:
     for d in sorted(claude_skills.iterdir()):
         if not d.is_dir() or not d.name.startswith("do-"):
             continue
+        if d.name in RETIRED_SKILLS and d.name not in declared:
+            continue
         target = pi_src / d.name
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
@@ -2267,6 +2224,7 @@ def _route_do_skills(dest: Path, log: RunLog) -> int:
             if (
                 stale.is_dir()
                 and stale.name.startswith("do-")
+                and stale.name not in RETIRED_SKILLS
                 and stale.name not in declared
             ):
                 shutil.rmtree(stale)
@@ -2303,6 +2261,7 @@ def _compose_destination(
             elif path.is_file():
                 composer.compose_one(path)
     composer.copy_standalone_skills(shared / THIS_REPO_DIR / "skills")
+    _prune_retired_outputs(dest, composer.declared_outputs, log)
     pruned_cc = _prune_removed_cc_skills(dest, log)
     pruned_legacy = _prune_removed_legacy_runner_skills(dest, log)
     moved = _route_do_skills(dest, log)
@@ -2359,7 +2318,14 @@ def _common_pi_skills(dest: Path) -> dict[str, Path]:
     # do-* — Pi-only, routed out of .claude/skills into .pi-skills.
     pi_src = dest / PI_ONLY_SKILLS_DIR
     if pi_src.is_dir():
+        declared = None
         for d in sorted(pi_src.iterdir()):
+            # A preserved handwritten file or sibling is not a public command.
+            if d.name in RETIRED_SKILLS:
+                if declared is None:
+                    declared = _declared_skill_names(dest, "do-")
+                if d.name not in declared:
+                    continue
             if d.is_dir() and not d.name.startswith("."):
                 out[d.name.replace(":", "-")] = d
     # Common skills and Pi-scoped helpers stay in .claude/skills — never cc-*,
@@ -3392,8 +3358,7 @@ def _global_home_dirs() -> dict[str, Path]:
 
 def _global_targets_for(scope: str, name: str) -> set[str]:
     """Harness tokens a slash-command skill routes to, from its recipe scope.
-    Common goes to every harness unless it is a do-* workflow command; do-* is Pi-only
-    because Claude has cc-* counterparts and Codex does not run the Pi workflow front doors."""
+    Common goes to every harness except for do-* commands, which are Pi-only."""
     if scope == "claude":
         return {"cc"}
     if scope == "common":
@@ -3642,6 +3607,29 @@ def _recipe_description_item(
             str(exc) or "invalid recipe",
             destination_index,
         )
+    if owner == "destination":
+        # Check bodies and resources too, before copy removes their public layers.
+        public = repo_root / ".shared-llm" / PUBLIC_DIR
+        refs = [*data["inputs"], *(data.get(key) for key in RECIPE_PATH_FIELDS)]
+        for ref in refs:
+            if not isinstance(ref, str):
+                continue
+            path = Path(os.path.normpath(repo_root / ref))
+            if not path.is_relative_to(public):
+                continue
+            rel = str(path.relative_to(public))
+            if rel in RETIRED_COMMON_RELS or (
+                ref == data.get("resources")
+                and any(old.startswith(rel + "/") for old in RETIRED_COMMON_RELS)
+            ):
+                return None, DescriptionError(
+                    owner,
+                    "retired-input",
+                    recipe.stem,
+                    recipe,
+                    f"replace retired public input {rel} or remove this recipe",
+                    destination_index,
+                )
     compose_type = data.get("type") or ("agent" if "model" in data else "skill")
     if compose_type in PLAIN_TYPES or compose_type in STRUCTURED_TYPES:
         return None, None
@@ -3999,6 +3987,10 @@ def enforce_description_preflight(
     cfg: dict, *, enforce_destinations: bool = False
 ) -> None:
     items, errors = build_description_corpus(cfg)
+    # Name offending recipes on update, not in the shareable audit.
+    for error in errors:
+        if error.kind == "retired-input":
+            print(f"error: {error.source}: {error.message}", file=sys.stderr)
     if not print_description_report(
         items, errors, enforce_destinations=enforce_destinations
     ):
@@ -4284,26 +4276,6 @@ def do_home_runtime(
 ) -> None:
     if manifest is None:
         manifest = HomeManifest()
-    selected_sets = selected_offering_sets(cfg)
-    home_roster = generated_root() / "extensions/common/upagent/offerings.yaml"
-    if _generated_ancestors_safe(home_roster):
-        roster_changed = materialize_offering_roster(selected_sets, home_roster)
-        manifest.mark_generated(home_roster)
-        log.always(
-            f"  home UpAgent offerings: {', '.join(selected_sets)} "
-            f"({'updated' if roster_changed else 'unchanged'})"
-        )
-    else:
-        # Preserve the global flow's existing foreign-symlink contract. The
-        # manifest finalizer reports the refusal and leaves the path untouched.
-        log.always(
-            f"  home UpAgent offerings: skipped unsafe generated path {home_roster}"
-        )
-    kit_changed = materialize_offering_roster(selected_sets, kit_checkout_roster())
-    log.always(
-        f"  kit UpAgent offerings: {', '.join(selected_sets)} "
-        f"({'updated' if kit_changed else 'unchanged'})"
-    )
     wanted = [h for h in cfg.get("global", []) if h in VALID_HARNESSES]
     # cursor shares codex's home surface (~/.agents/skills) — collapse it so the
     # same dir is never reconciled twice under two tokens.
@@ -4632,7 +4604,7 @@ def cmd_update(args: argparse.Namespace) -> None:
     # manifest exists, a previous run deployed something and update must still
     # take the lock and prune it, exactly as the docs promise. The informational
     # error is only for a machine that never deployed anything at all.
-    if not has_configured_update_work(cfg) and not manifest_path().is_file():
+    if not (cfg["destinations"] or cfg["global"] or manifest_path().is_file()):
         sys.exit(
             "error: nothing configured. Run `just configure -d <repo> -l cc,pi` first."
         )
@@ -4650,12 +4622,17 @@ def cmd_update(args: argparse.Namespace) -> None:
         do_copy(cfg, log)
         log.always("=== compose ===")
         do_compose(cfg, log)
+    else:
+        # A machine can retain a source mirror after its last repo is removed.
+        _remove_retired_common_files(Path(cfg["source"]).expanduser(), log)
     # One lock spans BOTH home-link steps. The destination link step and the
     # global flow reconcile the same home skill dirs and hand ownership of a name
     # back and forth, so splitting them across two locks would let a concurrent
     # run observe (and act on) the half-reconciled state in between.
     with home_lock(log):
         manifest = HomeManifest()
+        # Free old real copies before linking any same-name this_repo replacement.
+        _prune_retired_home_copies(log)
         log.always("=== link ===")
         do_link(cfg, log, manifest)
         log.always("=== global ===")
@@ -4789,13 +4766,6 @@ def main() -> None:
         "-x",
         "--exclude",
         help="Set the home-install exclude list: source paths under .shared-llm/ (comma-separated).",
-    )
-    pcfg.add_argument(
-        "--offering-sets",
-        help=(
-            "Replace the machine UpAgent offering sets, or with -d replace that "
-            "destination's sets (comma-separated: standard,claudex)."
-        ),
     )
     pcfg.add_argument(
         "--ignore",

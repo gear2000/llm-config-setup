@@ -66,13 +66,9 @@ These are natural-language skill invocations, not a new CLI parser:
 /pr-recheck PR #42 against the supplied prior report. Do not fix code.
 ```
 
-Alternatively, hire the same-named agent with that request. The caller supplies repository context, PR identity or an explicit committed candidate, refs to resolve or immutable commit IDs, scope, accepted requirements, evidence permissions, and report destination. A review request alone does not authorize tests, probes, publication, or remote approval.
+Alternatively, use `/rexhub` or `/upagenthub` and ask the worker to follow the same-named agent file. The caller supplies repository context, PR identity or an explicit committed candidate, refs to resolve or immutable commit IDs, scope, accepted requirements, evidence permissions, and report destination. A review request alone does not authorize tests, probes, publication, or remote approval.
 
-When using UpAgent, distinguish the task report from the Recruiter's completion artifacts. The caller's authorized report destination remains valid unless it collides with Recruiter-owned paths. Only the Recruiter publishes its completion artifacts.
-
-An adverse review uses the existing runtime `failed` verdict and VEERED tail even when the review task completed. Other roles retain their governing result protocol, including advisor rulings reported as `passed` plus `decision`.
-
-For public requests, workers omit `revisit`; the shared result loader supplies it from the existing order during fast-completion startup checks, early completion checks, and final validation. Read-only probes do not rewrite the worker's file. The completion reactor and publisher persist the normalized envelope before publication. Routed workers use corrective stages established by their assignment or governing protocol. If no corrective stage can be established, they return blocked and ask the owning controller, rather than defaulting to the current stage. None of this dispatches a retry or grants merge authority. Read the review's own verdict and checks rather than treating a runtime failure as proof that the reviewer could not do the work.
+Keep the review report separate from the hub's `result.json`. A worker can finish the review and still request changes. Read the verdict, checks and limits in the report. A completed task does not grant approval or merge authority.
 
 The general reviewer can recommend a targeted follow-up with a concrete question. It does not dispatch it or treat a missing optional specialist as a prerequisite. Supplied reports can inform the general review only when their snapshot and provenance match. One agent's repeated passes are not several independent reviews.
 

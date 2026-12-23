@@ -15,11 +15,15 @@ that a second update is a clean no-op.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
+import io
 import json
 import re
 import shutil
+import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -162,143 +166,11 @@ def test_configure_rejects_unknown_harness(tmp_path: Path) -> None:
         m.cmd_configure(args)
 
 
-def test_offering_sets_default_machine_opt_in_and_destination_replacement(
-    tmp_path: Path,
-) -> None:
-    m = _load()
-    _patch_home(m, tmp_path / "home")
-    destination = {"path": str(tmp_path / "repo"), "harnesses": ["pi"]}
-    cfg = {"source": str(m.DEFAULT_SOURCE), "global": [], "destinations": [destination]}
-
-    assert m.selected_offering_sets(cfg) == ("standard",)
-    assert m.selected_offering_sets(cfg, destination) == ("standard",)
-
-    cfg["upagent"] = {"offering_sets": ["standard", "claudex"]}
-    assert m.selected_offering_sets(cfg, destination) == ("standard", "claudex")
-
-    destination["upagent"] = {"offering_sets": ["standard"]}
-    assert m.selected_offering_sets(cfg, destination) == ("standard",)
-
-
-def test_roster_materialization_is_deterministic_and_replacement_removes_claudex(
-    tmp_path: Path,
-) -> None:
-    m = _load()
-    _patch_home(m, tmp_path / "home")
-    policy = m._upagent_offerings_module()
-    inherited = tmp_path / "inherited.yaml"
-    replaced = tmp_path / "replaced.yaml"
-
-    assert m.materialize_offering_roster(("standard", "claudex"), inherited)
-    assert not m.materialize_offering_roster(("standard", "claudex"), inherited)
-    assert m.materialize_offering_roster(("standard",), replaced)
-
-    assert list(policy.load_roster(inherited).offerings)[-1] == "claudex-gpt-6-1-sol"
-    assert "claudex-gpt-6-1-sol" not in policy.load_roster(replaced).offerings
-
-
-def test_configure_sets_machine_and_destination_offering_replacements(
-    tmp_path: Path,
-) -> None:
-    m = _load()
-    _patch_home(m, tmp_path / "home")
-    common = {
-        "source": None,
-        "list": None,
-        "global_list": None,
-        "exclude": None,
-    }
-    m.cmd_configure(
-        argparse.Namespace(
-            **common,
-            dest=None,
-            offering_sets="standard,claudex",
-        )
-    )
-    dest = tmp_path / "repo"
-    m.cmd_configure(
-        argparse.Namespace(
-            **common,
-            dest=str(dest),
-            offering_sets="standard",
-        )
-    )
-
-    cfg = yaml.safe_load(m.CONFIG_PATH.read_text())
-    assert cfg["upagent"] == {"offering_sets": ["standard", "claudex"]}
-    assert cfg["destinations"][0]["upagent"] == {"offering_sets": ["standard"]}
-
-
-def test_configure_destination_offering_sets_preserves_existing_harnesses(
-    tmp_path: Path,
-) -> None:
-    m = _load()
-    _patch_home(m, tmp_path / "home")
-    destination = tmp_path / "repo"
-    m.CONFIG_PATH.write_text(
-        yaml.safe_dump(
-            {
-                "destinations": [
-                    {
-                        "path": str(destination),
-                        "harnesses": ["cc", "pi", "codex"],
-                    }
-                ]
-            }
-        )
-    )
-
-    m.cmd_configure(
-        argparse.Namespace(
-            source=None,
-            list=None,
-            global_list=None,
-            exclude=None,
-            dest=str(destination),
-            offering_sets="standard",
-        )
-    )
-
-    cfg = yaml.safe_load(m.CONFIG_PATH.read_text())
-    assert cfg["destinations"][0]["harnesses"] == ["cc", "pi", "codex"]
-    assert cfg["destinations"][0]["upagent"] == {"offering_sets": ["standard"]}
-
-
-def test_config_rejects_unknown_malformed_and_duplicate_offering_sets(
-    tmp_path: Path,
-) -> None:
-    m = _load()
-    _patch_home(m, tmp_path / "home")
-    for value in (
-        ["standard", "foreign"],
-        "standard",
-        ["standard", "standard"],
-        ["claudex"],
-    ):
-        m.CONFIG_PATH.write_text(yaml.safe_dump({"upagent": {"offering_sets": value}}))
-        with pytest.raises(SystemExit, match="offering|UpAgent"):
-            m.load_config()
-    for block in ({}, None):
-        m.CONFIG_PATH.write_text(yaml.safe_dump({"upagent": block}))
-        with pytest.raises(SystemExit, match="upagent"):
-            m.load_config()
-
-
 @pytest.mark.parametrize(
     "content",
     [
-        (
-            "upagent:\n  offering_sets: [standard]\n"
-            "upagent:\n  offering_sets: [standard, claudex]\n"
-        ),
-        (
-            "destinations:\n"
-            "  - path: /tmp/repo\n"
-            "    harnesses: [pi]\n"
-            "    upagent:\n"
-            "      offering_sets: [standard]\n"
-            "      offering_sets: [standard, claudex]\n"
-        ),
+        "global: [pi]\nglobal: [cc]\n",
+        "destinations:\n  - path: /tmp/repo\n    harnesses: [pi]\n    harnesses: [cc]\n",
     ],
 )
 def test_config_rejects_duplicate_yaml_keys(tmp_path: Path, content: str) -> None:
@@ -342,12 +214,6 @@ def test_copy_propagates_new_and_flags_changed(tmp_path: Path) -> None:
     assert (
         dest / ".shared-llm/this_repo/layers/skills/this_repo/demo.md"
     ).read_text() == "THIS_REPO overlay body.\n"
-    generated_roster = (
-        dest / ".shared-llm/public/extensions/common/upagent/offerings.yaml"
-    )
-    assert m._upagent_offerings_module().load_roster(
-        generated_roster
-    ).selected_sets == ("standard",)
 
 
 def test_copy_prunes_retired_hub_slash_command_layer(tmp_path: Path) -> None:
@@ -574,7 +440,7 @@ def test_compose_reads_destination_shared_llm_and_merges_overlay(
     assert out.index("COMMON practices body.") < out.index("THIS_REPO overlay body.")
 
 
-def test_compose_prunes_retired_meta_planner_skill(tmp_path: Path) -> None:
+def test_compose_keeps_modified_meta_planner_skill(tmp_path: Path) -> None:
     m = _load()
     _patch_home(m, tmp_path / "home")
     dest = tmp_path / "dest"
@@ -585,7 +451,7 @@ def test_compose_prunes_retired_meta_planner_skill(tmp_path: Path) -> None:
 
     m.do_compose(_cfg(m, dest, ["cc", "pi"]), _quiet(m))
 
-    assert not stale.parent.exists()
+    assert stale.read_text().endswith("old wrapper\n")
 
 
 def test_compose_prunes_removed_legacy_runner_skill(tmp_path: Path) -> None:
@@ -829,52 +695,250 @@ def test_update_is_idempotent(tmp_path: Path, monkeypatch) -> None:
     assert c["create"] == 0 and c["repoint"] == 0 and c["prune"] == 0
 
 
-def test_update_materializes_home_roster_for_upagent_only_config(
-    tmp_path: Path,
+PATTERN_ZERO_SHA256 = "2b460c00db8ff26a67bd83c99e42581e524607dcb6281d4478c7741690923a3d"
+
+
+def _historical_public(tmp_path: Path, revision: str) -> Path:
+    """Read pinned recipe data only; never run code from the historical checkout."""
+    git = ["git", "-C", str(TOOLS.parent)]
+    if subprocess.run(
+        [*git, "cat-file", "-e", revision], capture_output=True
+    ).returncode:
+        pytest.skip(
+            f"historical fixture {revision} unavailable in shallow/archive checkout"
+        )
+    data = subprocess.check_output(
+        [
+            *git,
+            "archive",
+            "--format=zip",
+            revision,
+            ".shared-llm/public/compose",
+            ".shared-llm/public/layers",
+        ]
+    )
+    root = tmp_path / revision
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        archive.extractall(root)
+    return root
+
+
+def test_update_retires_original_pattern_zero(tmp_path: Path) -> None:
+    m = _load()
+    _patch_home(m, tmp_path / "home")
+    old = _historical_public(tmp_path, "903f01f86490d1a2392c125934e7e108f0103352")
+    dest = tmp_path / "dest"
+    composer = m.Composer(old, output_base=dest)
+    recipes = old / ".shared-llm/public/compose/slash-commands/common/common"
+    for name in ("upagent-pattern-0", "do-convert-pattern-0"):
+        composer.compose_one(recipes / f"{name}.yaml")
+    skill = dest / ".claude/skills/upagent-pattern-0"
+    converter = dest / ".claude/skills/do-convert-pattern-0"
+    assert (
+        hashlib.sha256((skill / "SKILL.md").read_bytes()).hexdigest()
+        == PATTERN_ZERO_SHA256
+    )
+    assert len(list((skill / "workflows").iterdir())) == 11
+    edited = tmp_path / "edited"
+    local = tmp_path / "local"
+    changed = tmp_path / "changed"
+    cfg = _cfg(m, dest, ["cc", "pi"])
+    for repo in (edited, local, changed):
+        shutil.copytree(dest, repo)
+        cfg["destinations"].append({"path": str(repo), "harnesses": ["cc", "pi"]})
+    _add_slash_skill(local, skill.name, "common")
+    workflow = edited / skill.relative_to(dest) / "workflows/validate.md"
+    workflow.write_text("mine\n")
+    modified_converter = edited / converter.relative_to(dest) / "SKILL.md"
+    modified_converter.write_text("mine\n")
+    modified_skill = changed / skill.relative_to(dest) / "SKILL.md"
+    modified_skill.write_text(modified_skill.read_text() + "local edits\n")
+    # A routed Pi copy and a pre-routing copy can coexist after interruption.
+    shutil.copytree(converter, dest / ".pi-skills" / converter.name)
+    m.save_config(cfg)
+    for _ in range(2):
+        m.cmd_update(argparse.Namespace(verbose=False))
+        assert not skill.exists()
+        assert not converter.exists()
+        assert not (dest / ".pi-skills" / converter.name).exists()
+        assert modified_skill.read_text().endswith("local edits\n")
+        assert len(list((modified_skill.parent / "workflows").iterdir())) == 11
+        assert workflow.read_text() == modified_converter.read_text() == "mine\n"
+        assert list(workflow.parent.iterdir()) == [workflow]
+        replacement = local / skill.relative_to(dest)
+        assert "upagent-pattern-0 body" in (replacement / "SKILL.md").read_text()
+        assert len(list((replacement / "workflows").iterdir())) == 11
+
+
+def test_update_retires_pre_manifest_runner_copies(tmp_path: Path) -> None:
+    m = _load()
+    home, dest = tmp_path / "home", tmp_path / "repo"
+    _patch_home(m, home)
+    cfg = _cfg(m, dest, ["cc", "pi", "codex"])
+    cfg["global"] = ["cc", "pi", "codex"]
+    old = _historical_public(tmp_path, "0bc370e5fa822218eb635bb8d30a0b575a7690c4")
+    composer = m.Composer(old, output_base=dest)
+    recipes = old / ".shared-llm/public/compose"
+    for name in ("phase-watchdog", "plan-lifecycle-watchdog"):
+        composer.compose_one(recipes / f"agents/{name}.yaml")
+    composer.compose_one(recipes / "slash-commands/common/common/herdr-run.yaml")
+    agents = dest / ".claude/agents"
+    skill = dest / ".claude/skills/herdr-run"
+    for base in (".claude/agents", ".pi/agents"):
+        shutil.copytree(agents, home / base)
+    for base in (".claude/skills", ".agents/skills", ".pi/agent/skills"):
+        shutil.copytree(skill, home / base / skill.name)
+    _write(home / ".claude/skills/herdr-run/mine.txt", "keep")
+    modified = home / ".pi/agents/phase-watchdog.md"
+    modified.write_text(modified.read_text() + "local edits\n")
+    # A legacy real home copy must not block a new destination link for a run.
+    other = tmp_path / "other"
+    _add_slash_skill(other, "herdr-run", "common")
+    cfg["destinations"].append({"path": str(other), "harnesses": ["pi"]})
+    m.save_config(cfg)
+    for _ in range(2):
+        m.cmd_update(argparse.Namespace(verbose=False))
+        assert not skill.exists()
+        for name in ("phase-watchdog.md", "plan-lifecycle-watchdog.md"):
+            assert not (agents / name).exists()
+            assert not (home / ".claude/agents" / name).exists()
+        assert not (home / ".pi/agents/plan-lifecycle-watchdog.md").exists()
+        assert modified.read_text().endswith("local edits\n")
+        assert not (home / ".claude/skills/herdr-run/SKILL.md").exists()
+        assert (home / ".claude/skills/herdr-run/mine.txt").read_text() == "keep"
+        assert not (home / ".agents/skills/herdr-run").exists()
+        assert (
+            home / ".pi/agent/skills/herdr-run"
+        ).resolve() == other / ".claude/skills/herdr-run"
+
+
+def test_update_retires_only_owned_outputs(tmp_path: Path) -> None:
+    m = _load()
+    home, dest = tmp_path / "home", tmp_path / "repo"
+    _patch_home(m, home)
+    cfg = _cfg(m, dest, ["cc", "pi", "codex"])
+    cfg["global"] = ["cc", "pi", "codex"]
+    for section in (cfg, cfg["destinations"][0]):
+        section["upagent"] = {"offering_sets": ["standard"]}
+    m.save_config(cfg)
+    migrated = m.load_config()
+    assert "upagent" not in migrated and "upagent" not in migrated["destinations"][0]
+
+    # Substitute compact fixture bytes rather than shipping the old prompts.
+    digest = hashlib.sha256(b"kit").hexdigest()
+    owned = []
+    for rel, hashes in m.RETIRED["outputs"].items():
+        hashes.append(digest)
+        output = dest / rel.replace(".claude/skills/do-", ".pi-skills/do-")
+        _write(output, "kit")
+        owned.append(output)
+    assert len(owned) == 51  # 29 at retirement plus 22 earlier outputs.
+    # Also pin the original digest in archive checkouts without the Git fixture.
+    assert (
+        PATTERN_ZERO_SHA256
+        in m.RETIRED["outputs"][".claude/skills/upagent-pattern-0/SKILL.md"]
+    )
+    interrupted = dest / ".claude/skills/do-convert-pattern-10/SKILL.md"
+    _write(interrupted, "kit")
+    owned.append(interrupted)
+    workflows = dest / ".claude/skills/upagent-pattern-10/workflows"
+    for name, hashes in m.RETIRED["workflows"].items():
+        hashes.append(digest)
+        _write(workflows / name, "kit")
+        owned.append(workflows / name)
+    personal = [
+        dest / ".claude/skills/cc-convert/SKILL.md",
+        dest / ".pi-skills/do-convert/SKILL.md",
+        dest / ".claude/agents/model-picker.md",
+        dest / ".shared-llm/this_repo/extensions/common/upagent/offerings.yaml",
+        workflows / "notes.md",
+        home / ".claude/skills/hil/SKILL.md",
+        home / ".pi/agent/agents/model-picker.md",
+        home / ".local/state/herdr/upagent/history",
+    ]
+    for path in personal:
+        _write(path, "mine")
+    _add_slash_skill(dest, "phase-leader", "common")
+    _add_slash_skill(dest, "do-convert-pattern-20", "common")
+    local_pi = next(dest.rglob("do-convert-pattern-20.yaml"))
+    local_pi.rename(local_pi.with_suffix(".yml"))
+    pi_output = dest / ".pi-skills/do-convert-pattern-20/SKILL.md"
+    owned.remove(pi_output)
+    replacement = dest / ".claude/skills/phase-leader/SKILL.md"
+    overlay = dest / ".shared-llm/this_repo"
+    _write(overlay / "layers/local.md", "Repository-specific reporting.\n")
+    _write(
+        overlay / "compose/agents/plan-watchdog.yaml",
+        "type: agent\nname: plan-watchdog\n"
+        "description: .shared-llm/public/layers/agents/common/plan-adversary.description.md\n"
+        "inputs:\n  - .shared-llm/public/layers/agents/common/plan-adversary.md\n"
+        "  - .shared-llm/this_repo/layers/local.md\n"
+        "output: .claude/agents/plan-watchdog.md\n",
+    )
+    local_agent = dest / ".claude/agents/plan-watchdog.md"
+    external = dest / ".shared-llm/this_repo/mine.md"
+    _write(external, "kit")
+    foreign = dest / ".claude/agents/team-pulse.md"
+    foreign.unlink()
+    foreign.symlink_to(external)
+
+    generated = m.generated_root()
+    roster = generated / "extensions/common/upagent/offerings.yaml"
+    _write(roster, "kit")
+    old_skill = generated / "skills/upagent-run"
+    old_agent = generated / "agents/intake-clerk.md"
+    _write(old_skill / "SKILL.md", "kit")
+    _write(old_agent, "kit")
+    previous = m.HomeManifest()
+    links = {
+        home / ".claude/skills/upagent-run": old_skill,
+        home / ".claude/agents/intake-clerk.md": old_agent,
+    }
+    for link, target in links.items():
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target)
+        previous.record_link(link, target)
+    previous._write(_quiet(m))
+
+    for _ in range(2):
+        m.cmd_update(argparse.Namespace(verbose=False))
+        for path in set(owned) - set(personal) - {replacement, local_agent, foreign}:
+            assert not path.exists(), path
+        assert "phase-leader body" in replacement.read_text()
+        assert "Repository-specific reporting." in local_agent.read_text()
+        assert (dest / ".claude/agents/plan-adversary.md").exists()
+        assert foreign.is_symlink() and external.read_text() == "kit"
+        assert not (home / ".pi/agent/skills/do-convert").is_symlink()
+        assert (home / ".pi/agent/skills/do-convert-pattern-20").resolve() == pi_output.parent
+        assert "do-convert-pattern-20 body" in pi_output.read_text()
+        for path in personal:
+            assert path.read_text() == "mine", path
+        for path in [*links, old_skill, old_agent, roster]:
+            assert not path.exists() and not path.is_symlink(), path
+
+
+@pytest.mark.parametrize("field", ["description", "inputs", "catalog", "resources"])
+def test_retired_public_layer_names_local_recipe_before_copy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], field: str
 ) -> None:
     m = _load()
-    home = tmp_path / "home"
-    _patch_home(m, home)
-    m.save_config(
-        {
-            "source": str(m.DEFAULT_SOURCE),
-            "global": [],
-            "destinations": [],
-            "upagent": {"offering_sets": ["standard", "claudex"]},
-        }
-    )
-
-    m.cmd_update(argparse.Namespace(verbose=False))
-
-    path = home / ".shared-llm/generated/extensions/common/upagent/offerings.yaml"
-    roster = m._upagent_offerings_module().load_roster(path)
-    assert roster.selected_sets == ("standard", "claudex")
-
-
-def test_update_rebuilds_the_kit_checkout_roster(tmp_path: Path) -> None:
-    # A hub started from the kit checkout reads the checkout's own gitignored
-    # offerings.yaml first. `just update` must rebuild it, or a roster edit
-    # leaves the hub refusing every hire with "unknown ids".
-    m = _load()
-    home = tmp_path / "home"
-    _patch_home(m, home)
-    kit_roster = tmp_path / "kit/offerings.yaml"
-    kit_roster.parent.mkdir(parents=True)
-    kit_roster.write_text("stale: roster\n")
-    m.kit_checkout_roster = lambda: kit_roster
-    m.save_config(
-        {
-            "source": str(m.DEFAULT_SOURCE),
-            "global": [],
-            "destinations": [],
-            "upagent": {"offering_sets": ["standard", "claudex"]},
-        }
-    )
-
-    m.cmd_update(argparse.Namespace(verbose=False))
-
-    roster = m._upagent_offerings_module().load_roster(kit_roster)
-    assert roster.selected_sets == ("standard", "claudex")
+    _patch_home(m, tmp_path / "home")
+    dest = tmp_path / "repo"
+    m.save_config(_cfg(m, dest, ["cc"]))
+    _add_slash_skill(dest, "local", "common")
+    recipe = next(dest.rglob("local.yaml"))
+    data = yaml.safe_load(recipe.read_text())
+    ref = ".shared-llm/public/layers/slash-commands/common/common/upagent-pattern-10/"
+    ref += "resources" if field == "resources" else "command.md"
+    data[field] = [ref] if field == "inputs" else ref
+    recipe.write_text(yaml.safe_dump(data))
+    sentinel = dest / ref / "old" if field == "resources" else dest / ref
+    _write(sentinel, "previous")
+    with pytest.raises(SystemExit, match="preflight blocked"):
+        m.cmd_update(argparse.Namespace(verbose=False))
+    err = capsys.readouterr().err
+    assert str(recipe) in err and "retired public input" in err
+    assert sentinel.read_text() == "previous" and not m.DEFAULT_SOURCE.exists()
 
 
 # --- global home-skill routing ---------------------------------------------
@@ -903,14 +967,12 @@ def test_global_routes_by_scope_and_excludes_do_star_from_cc(tmp_path: Path) -> 
     assert (cc / "qa/SKILL.md").exists()
     assert (pi / "qa/SKILL.md").exists()
 
-    # do-* workflow commands reach Pi only: not cc, not codex.
-    assert (pi / "do-convert/SKILL.md").exists()
-    assert not (cc / "do-convert").exists(), "do-* must not land in Claude Code home"
-    assert not (codex / "do-convert").exists(), "do-* must not land in Codex home"
-
-    # Claude-scoped cc-* command reaches cc only.
-    assert (cc / "cc-convert/SKILL.md").exists()
-    assert not (pi / "cc-convert").exists()
+    assert (codex / "qa/SKILL.md").exists()
+    assert (cc / "codex-delegate/SKILL.md").exists()
+    assert not (pi / "codex-delegate").exists()
+    assert not (codex / "codex-delegate").exists()
+    assert m._global_targets_for("common", "do-example") == {"pi"}
+    assert m._global_targets_for("claude", "cc-example") == {"cc"}
 
 
 def test_global_respects_configured_harness_subset(tmp_path: Path) -> None:
@@ -977,53 +1039,6 @@ def test_do_star_is_pi_only_cc_star_is_claude_only(tmp_path: Path) -> None:
     assert (codex / "demo").is_symlink()
     assert not (codex / "do-plan-and-grill").exists()
     assert not (codex / "cc-plan-and-grill").exists()
-
-
-def test_generic_upagent_slash_skills_compose_and_link_to_every_harness(
-    tmp_path: Path,
-) -> None:
-    m = _load()
-    home = tmp_path / "home"
-    _patch_home(m, home)
-    dest = tmp_path / "dest"
-    _scaffold_dest(dest)
-    kit = TOOLS.parent / ".shared-llm/public"
-    shared = dest / ".shared-llm/public"
-    names = (
-        "upagent-run",
-        "upagent-ls",
-        "upagent-get",
-        "upagent-cancel",
-        "upagent-cleanup",
-    )
-    for name in names:
-        shutil.copytree(
-            kit / f"layers/slash-commands/common/common/{name}",
-            shared / f"layers/slash-commands/common/common/{name}",
-        )
-        recipe = shared / f"compose/slash-commands/common/common/{name}.yaml"
-        recipe.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(
-            kit / f"compose/slash-commands/common/common/{name}.yaml", recipe
-        )
-    cfg = _cfg(m, dest, ["cc", "pi", "codex"])
-
-    m.do_compose(cfg, _quiet(m))
-    m.do_link(cfg, _quiet(m))
-
-    commands = {
-        "upagent-run": "request",
-        "upagent-ls": "lists",
-        "upagent-get": "get",
-        "upagent-cancel": "cancel",
-        "upagent-cleanup": "cleanup",
-    }
-    for name in names:
-        skill = dest / f".claude/skills/{name}/SKILL.md"
-        assert skill.is_file()
-        assert f"just upagent {commands[name]}" in skill.read_text()
-        assert (home / f".pi/agent/skills/{name}").is_symlink()
-        assert (home / f".agents/skills/{name}").is_symlink()
 
 
 def test_rexhub_skill_composes_and_links_to_every_harness(tmp_path: Path) -> None:
@@ -1159,16 +1174,14 @@ def test_compose_prunes_removed_cc_command_output(tmp_path: Path) -> None:
     )
 
 
-def test_common_meta_plan_aliases_reach_all_non_prefix_harnesses(
-    tmp_path: Path,
-) -> None:
+def test_common_local_commands_reach_pi_and_codex(tmp_path: Path) -> None:
     m = _load()
     home = tmp_path / "home"
     _patch_home(m, home)
     dest = tmp_path / "dest"
     _scaffold_dest(dest)
-    _add_slash_skill(dest, "meta-plan-convert", "common")
-    _add_slash_skill(dest, "meta-plan-check", "common")
+    _add_slash_skill(dest, "local-format", "common")
+    _add_slash_skill(dest, "local-check", "common")
     cfg = _cfg(m, dest, ["pi", "codex"])
 
     m.do_compose(cfg, _quiet(m))
@@ -1176,10 +1189,9 @@ def test_common_meta_plan_aliases_reach_all_non_prefix_harnesses(
 
     pi = home / ".pi/agent/skills"
     codex = home / ".agents/skills"
-    assert (pi / "meta-plan-convert").is_symlink()
-    assert (pi / "meta-plan-check").is_symlink()
-    assert (codex / "meta-plan-convert").is_symlink()
-    assert (codex / "meta-plan-check").is_symlink()
+    for name in ("local-format", "local-check"):
+        assert (pi / name).is_symlink()
+        assert (codex / name).is_symlink()
 
 
 def test_check_passes_after_update_and_fails_on_violation(tmp_path: Path) -> None:
@@ -1202,59 +1214,6 @@ def test_check_passes_after_update_and_fails_on_violation(tmp_path: Path) -> Non
 
 
 # --- global home runtime (agents + claude/pi runtime) ----------------------
-
-
-def test_home_runtime_generates_machine_roster_without_global_harnesses(
-    tmp_path: Path,
-) -> None:
-    m = _load()
-    home = tmp_path / "home"
-    _patch_home(m, home)
-    cfg = {
-        "source": str(m.DEFAULT_SOURCE),
-        "global": [],
-        "destinations": [],
-        "upagent": {"offering_sets": ["standard", "claudex"]},
-    }
-
-    m.do_home_runtime(cfg, _quiet(m))
-
-    path = home / ".shared-llm/generated/extensions/common/upagent/offerings.yaml"
-    roster = m._upagent_offerings_module().load_roster(path)
-    assert roster.selected_sets == ("standard", "claudex")
-
-
-def test_home_roster_refuses_symlinked_generated_parent(tmp_path: Path) -> None:
-    m = _load()
-    home = tmp_path / "home"
-    _patch_home(m, home)
-    generated = home / ".shared-llm/generated"
-    generated.mkdir(parents=True)
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (generated / "extensions").symlink_to(outside, target_is_directory=True)
-    target = generated / "extensions/common/upagent/offerings.yaml"
-
-    with pytest.raises(m.GeneratedTreeError, match="symlink"):
-        m.materialize_offering_roster(("standard",), target)
-    assert not (outside / "common/upagent/offerings.yaml").exists()
-
-
-def test_home_roster_replaces_equal_content_leaf_symlink(tmp_path: Path) -> None:
-    m = _load()
-    home = tmp_path / "home"
-    _patch_home(m, home)
-    target = home / ".shared-llm/generated/extensions/common/upagent/offerings.yaml"
-    target.parent.mkdir(parents=True)
-    outside = tmp_path / "outside.yaml"
-    expected = m._upagent_offerings_module().render_roster(["standard"])
-    outside.write_text(expected)
-    target.symlink_to(outside)
-
-    assert m.materialize_offering_roster(("standard",), target)
-    assert target.is_file() and not target.is_symlink()
-    assert target.read_text() == expected
-    assert outside.read_text() == expected
 
 
 def test_home_runtime_copies_agents_and_excludes_codex(tmp_path: Path) -> None:

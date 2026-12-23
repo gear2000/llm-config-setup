@@ -13,9 +13,7 @@ default:
 # and are kit-synced to every destination (import the same lines there);
 # this_repo modules under .shared-llm/public/extensions/this_repo/ are repo-owned.
 
-import '.shared-llm/public/extensions/common/upagent/justfile'
 import '.shared-llm/public/extensions/common/herdr/justfile'
-import '.shared-llm/public/extensions/common/runner/justfile'
 import '.shared-llm/public/extensions/common/iac/justfile'
 import '.shared-llm/public/extensions/this_repo/pi-hub/justfile'
 import '.shared-llm/public/extensions/this_repo/tf/justfile'
@@ -93,13 +91,6 @@ pi-extensions:
     @command -v pi >/dev/null || { echo "pi not found — skipping"; exit 0; }
     bash tools/install-pi-extensions.sh
 
-# Pin Herdr to 0.9.5 (the version the UpAgent hub is tested against).
-# Other versions require a separate compatibility check. Do not run `herdr update`.
-#   just herdr-pin
-#   just herdr-pin --check
-herdr-pin *args:
-    bash tools/install-herdr.sh {{args}}
-
 # Third-party skills this kit does not compose: Lavish, quota-axi, Impeccable,
 # Plannotator. unslop is kit-composed via `just update`, not this recipe.
 misc:
@@ -117,28 +108,20 @@ ovis-token:
     @sh tools/ovis.sh token
 
 # ─── Kit self-hosting ─────────────────────────────────
-# The kit tracks its OWN composed slash-command skills under .claude/skills/{cc,do}-*
-# (it self-hosts the workflow suite) and composed generic agents under
-# .claude/agents/. Regenerate them after editing slash-command or agent layers.
-# The common layers ship {{OPS_REPO}} as a placeholder (a real destination fills
-# it from ~/.shared-llm.yaml `placeholders:`); here we fill it with the generic
-# 'your-repo-ops' so the kit's tracked outputs stay byte-identical. Stages into
-# the gitignored examples/ dir, then copies back tracked slash-command skills and
-# the composed generic agent roster.
+# Stage slash commands and agents in gitignored examples/self with generic
+# placeholders. Only the agent outputs are tracked in this kit.
 selfcompose:
     rm -rf examples/self
     ${PYTHON_BIN:-python3} tools/harness.py compose .shared-llm/public/compose/slash-commands --target examples/self --placeholder OPS_REPO=your-repo-ops
     ${PYTHON_BIN:-python3} tools/harness.py compose .shared-llm/public/compose/agents --target examples/self --placeholder OPS_REPO=your-repo-ops
-    for d in .claude/skills/*/; do n=$(basename "$d"); case "$n" in lavish) continue ;; esac; cp "examples/self/.claude/skills/$n/SKILL.md" "$d/SKILL.md" || exit 1; done
     mkdir -p .claude/agents
     for f in examples/self/.claude/agents/*.md; do n=$(basename "$f"); cp "$f" ".claude/agents/$n" || exit 1; done
-    @echo "selfcompose: regenerated the kit's tracked slash-command skills and agents"
+    @echo "selfcompose: regenerated the kit's tracked agents"
 
 # ─── Tests ────────────────────────────────────────────
 # Python composer/flow tests, plus the zero-dep Node type-stripping unit tests.
 test:
     ${PYTHON_BIN:-python3} -m pytest tools/ .shared-llm/public/extensions/common/ -q
-    node --experimental-strip-types .shared-llm/public/llm/pi/common/meta-plan/meta-plan-schema.test.ts
     node --experimental-strip-types .shared-llm/public/llm/pi/common/extensions/auto-compact.test.ts
     node --experimental-strip-types .shared-llm/public/llm/pi/common/extensions/disable-amazon-bedrock.test.ts
     node --experimental-strip-types .shared-llm/public/llm/pi/common/extensions/tf-approve.test.ts
@@ -155,6 +138,3 @@ test-tf-approve:
 
 test-memsearch:
     node --experimental-strip-types .shared-llm/public/llm/pi/common/extensions/memsearch.test.ts
-
-test-meta-plan:
-    node --experimental-strip-types .shared-llm/public/llm/pi/common/meta-plan/meta-plan-schema.test.ts

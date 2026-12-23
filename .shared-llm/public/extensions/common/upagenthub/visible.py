@@ -340,7 +340,6 @@ def deliver(server: Preview, directory: Path, w: Worker, timeout: float) -> dict
         if facts["state"] in ("unknown", "exited") or time.monotonic() >= deadline:
             return facts
         time.sleep(0.2)
-    server.call("agent.focus", target=w.target.pane)
     time.sleep(0.35)
     fresh = inspect(server, directory, w)
     if fresh["state"] != "idle" or fresh["seq"] != facts["seq"]:

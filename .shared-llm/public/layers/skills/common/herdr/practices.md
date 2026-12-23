@@ -1,4 +1,6 @@
-# herdr — agent skill (0.9.5)
+# herdr — agent skill
+
+Dotfiles supply `herdr` on `PATH`. Use `0.9.5-preview.2026-12-05-47171967debc` or newer. Keep the caller's `HERDR_SOCKET_PATH` and `HERDR_SESSION`. Never guess a server from focus.
 
 before using this skill, check that `HERDR_ENV=1`. if it is not set to `1`, say you are not running inside a herdr-managed pane and stop. do not inspect or control the focused herdr pane from outside herdr.
 
@@ -282,7 +284,7 @@ Create layout first, then start an interactive harness bare. The startup command
 input readiness; an inline task that remains busy can exhaust that startup timeout.
 
 ```bash
-NEW_PANE=$(herdr pane split "$HERDR_PANE_ID" --direction right --no-focus | python3 -c 'import sys,json; print(json.load(sys.stdin)["result"]["pane"]["pane_id"])')
+NEW_PANE=$(herdr workspace create --cwd "$PWD" --no-focus | python3 -c 'import sys,json; print(json.load(sys.stdin)["result"]["root_pane"]["pane_id"])')
 herdr agent start reviewer --kind claude --pane "$NEW_PANE" --timeout 60000
 herdr agent prompt reviewer "review the test coverage in src/api/" --wait --timeout 120000
 ```
@@ -297,9 +299,9 @@ or it returns `agent_prompt_stalled`. Read the pane before deciding what happene
 or stalled response does not prove non-delivery, so do not blindly send the same task again.
 Use `herdr agent send-keys reviewer esc` for deliberate agent UI control.
 
-UpAgent also waits for Cursor's official SessionStart registration before its first prompt.
-The 0.9.5 ready flag can precede an input UI that accepts Enter. Reinstall integrations with
-the pinned binary when changing versions; an unfamiliar first-run dialog can look idle.
+Wait for Cursor's official SessionStart registration before its first prompt.
+A ready flag can precede an input UI that accepts Enter. Check the screen before
+sending input. An unfamiliar first-run dialog can look idle.
 
 ### coordinate with another agent
 

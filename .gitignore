@@ -22,6 +22,9 @@
 .upagenthub/
 .rexhub/
 
+# Older checkouts generated this file under a now-removed nested .gitignore.
+/.shared-llm/public/extensions/common/upagent/offerings.yaml
+
 # Local work-log config — machine-specific (dir layout + hostname). The tracked
 # template is .shared-llm.yaml.example; the real files never belong in the repo.
 /.shared-llm.yaml

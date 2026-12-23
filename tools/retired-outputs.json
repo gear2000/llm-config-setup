@@ -1,0 +1,836 @@
+{
+  "common": [
+    "extensions/common/herdr/herdr_transport.py",
+    "extensions/common/herdr/transport_state_default_test.py",
+    "extensions/common/runner/justfile",
+    "extensions/common/runner/run_lifecycle.py",
+    "extensions/common/runner/run_lifecycle_test.py",
+    "extensions/common/runner/tui_controller.py",
+    "extensions/common/runner/tui_controller_test.py",
+    "extensions/common/upagent/.gitignore",
+    "extensions/common/upagent/FUNDAMENTALS.md",
+    "extensions/common/upagent/README.md",
+    "extensions/common/upagent/VALIDATE.md",
+    "extensions/common/upagent/_headless_process.py",
+    "extensions/common/upagent/client.py",
+    "extensions/common/upagent/command_runtime.py",
+    "extensions/common/upagent/completion.py",
+    "extensions/common/upagent/completion_test.py",
+    "extensions/common/upagent/conftest.py",
+    "extensions/common/upagent/consult_answer_contract_test.py",
+    "extensions/common/upagent/contracts.py",
+    "extensions/common/upagent/contracts_consult.py",
+    "extensions/common/upagent/contracts_consult_test.py",
+    "extensions/common/upagent/contracts_sentinel.py",
+    "extensions/common/upagent/contracts_test.py",
+    "extensions/common/upagent/direct_controller.py",
+    "extensions/common/upagent/direct_controller_test.py",
+    "extensions/common/upagent/examples/plan.md",
+    "extensions/common/upagent/examples/route.yaml",
+    "extensions/common/upagent/flow1_cli_test.py",
+    "extensions/common/upagent/flow1_supervision.py",
+    "extensions/common/upagent/flow1_supervision_test.py",
+    "extensions/common/upagent/headless.py",
+    "extensions/common/upagent/headless_fixes_test.py",
+    "extensions/common/upagent/headless_test.py",
+    "extensions/common/upagent/hub_test.py",
+    "extensions/common/upagent/hub_transport.py",
+    "extensions/common/upagent/implementer_await.py",
+    "extensions/common/upagent/implementer_await_test.py",
+    "extensions/common/upagent/implementer_controller.py",
+    "extensions/common/upagent/implementer_controller_test.py",
+    "extensions/common/upagent/implementer_inbox_test.py",
+    "extensions/common/upagent/justfile",
+    "extensions/common/upagent/lifecycle.py",
+    "extensions/common/upagent/lifecycle_test.py",
+    "extensions/common/upagent/llm_management.py",
+    "extensions/common/upagent/llm_management_test.py",
+    "extensions/common/upagent/mechanical_gates_test.py",
+    "extensions/common/upagent/nudge_authority.py",
+    "extensions/common/upagent/nudge_authority_test.py",
+    "extensions/common/upagent/offerings-management.yaml",
+    "extensions/common/upagent/offerings.d/claudex.yaml",
+    "extensions/common/upagent/offerings.d/standard.yaml",
+    "extensions/common/upagent/offerings.py",
+    "extensions/common/upagent/offerings.yaml",
+    "extensions/common/upagent/offerings_test.py",
+    "extensions/common/upagent/phase_await.py",
+    "extensions/common/upagent/phase_await_test.py",
+    "extensions/common/upagent/phase_controller.py",
+    "extensions/common/upagent/phase_controller_test.py",
+    "extensions/common/upagent/pipelines.py",
+    "extensions/common/upagent/pipelines.yaml",
+    "extensions/common/upagent/pipelines_test.py",
+    "extensions/common/upagent/process_identity.py",
+    "extensions/common/upagent/public_api.py",
+    "extensions/common/upagent/public_api_test.py",
+    "extensions/common/upagent/public_contract.py",
+    "extensions/common/upagent/recruiter.py",
+    "extensions/common/upagent/recruiter_state_default_test.py",
+    "extensions/common/upagent/recruiter_test.py",
+    "extensions/common/upagent/run_watch.py",
+    "extensions/common/upagent/run_watch_test.py",
+    "extensions/common/upagent/salvage_test.py",
+    "extensions/common/upagent/sentinel_test.py",
+    "extensions/common/upagent/smoke_test.sh",
+    "extensions/common/upagent/specialist_lifecycle.py",
+    "extensions/common/upagent/specialist_lifecycle_test.py",
+    "extensions/common/upagent/specialist_requests.py",
+    "extensions/common/upagent/specialist_requests_test.py",
+    "extensions/common/upagent/specialist_roster_contract_test.py",
+    "extensions/common/upagent/specialists.yaml",
+    "extensions/common/upagent/specialists.yml.sample",
+    "extensions/common/upagent/staffing-guide.yaml",
+    "extensions/common/upagent/stall_nudge.py",
+    "extensions/common/upagent/stall_nudge_test.py",
+    "extensions/common/upagent/upagent.yaml",
+    "extensions/common/upagent/upagent.yaml.example",
+    "extensions/common/upagent/worker_lifecycle_test.py",
+    "layers/agents/common/adversarial-evaluator.description.md",
+    "layers/agents/common/adversarial-evaluator.md",
+    "layers/agents/common/intake-clerk.description.md",
+    "layers/agents/common/intake-clerk.md",
+    "layers/agents/common/model-picker.description.md",
+    "layers/agents/common/model-picker.md",
+    "layers/agents/common/phase-evaluator.description.md",
+    "layers/agents/common/phase-evaluator.md",
+    "layers/agents/common/plan-watchdog.description.md",
+    "layers/agents/common/plan-watchdog.md",
+    "layers/agents/common/team-pulse.description.md",
+    "layers/agents/common/team-pulse.md",
+    "layers/agents/common/upagent-account-manager.description.md",
+    "layers/agents/common/upagent-account-manager.md",
+    "layers/agents/common/upagent-checker.description.md",
+    "layers/agents/common/upagent-checker.md",
+    "layers/agents/common/upagent-rescuer.description.md",
+    "layers/agents/common/upagent-rescuer.md",
+    "layers/agents/common/upagent-sentinel.description.md",
+    "layers/agents/common/upagent-sentinel.md",
+    "layers/slash-commands/common/claude/cc-convert-pattern-10/command.md",
+    "layers/slash-commands/common/claude/cc-convert-pattern-10/description.md",
+    "layers/slash-commands/common/claude/cc-convert-pattern-20/command.md",
+    "layers/slash-commands/common/claude/cc-convert-pattern-20/description.md",
+    "layers/slash-commands/common/claude/cc-convert/command.md",
+    "layers/slash-commands/common/claude/cc-convert/description.md",
+    "layers/slash-commands/common/claude/hil/command.md",
+    "layers/slash-commands/common/claude/hil/description.md",
+    "layers/slash-commands/common/common/convert-pattern-core.md",
+    "layers/slash-commands/common/common/do-convert-pattern-10/command.md",
+    "layers/slash-commands/common/common/do-convert-pattern-10/description.md",
+    "layers/slash-commands/common/common/do-convert-pattern-20/command.md",
+    "layers/slash-commands/common/common/do-convert-pattern-20/description.md",
+    "layers/slash-commands/common/common/do-convert/command.md",
+    "layers/slash-commands/common/common/do-convert/description.md",
+    "layers/slash-commands/common/common/meta-runner-handoff-protocol.md",
+    "layers/slash-commands/common/common/meta-runner-phase-protocol.md",
+    "layers/slash-commands/common/common/phase-leader/command.md",
+    "layers/slash-commands/common/common/phase-leader/description.md",
+    "layers/slash-commands/common/common/plan-conversion-contract.md",
+    "layers/slash-commands/common/common/plan-implementer/command.md",
+    "layers/slash-commands/common/common/plan-implementer/description.md",
+    "layers/slash-commands/common/common/plan-implementer/hire.md",
+    "layers/slash-commands/common/common/tui-control/command.md",
+    "layers/slash-commands/common/common/tui-control/description.md",
+    "layers/slash-commands/common/common/upagent-cancel/command.md",
+    "layers/slash-commands/common/common/upagent-cancel/description.md",
+    "layers/slash-commands/common/common/upagent-cleanup/command.md",
+    "layers/slash-commands/common/common/upagent-cleanup/description.md",
+    "layers/slash-commands/common/common/upagent-get/command.md",
+    "layers/slash-commands/common/common/upagent-get/description.md",
+    "layers/slash-commands/common/common/upagent-ls/command.md",
+    "layers/slash-commands/common/common/upagent-ls/description.md",
+    "layers/slash-commands/common/common/upagent-offering/command.md",
+    "layers/slash-commands/common/common/upagent-offering/description.md",
+    "layers/slash-commands/common/common/upagent-pattern-10/command.md",
+    "layers/slash-commands/common/common/upagent-pattern-10/description.md",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/controller-requirements.md",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/delegated-implementer.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/finalize-adversarial-Astra.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/finalize-adversarial-Fable.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/finalize-adversarial-Sol.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-high-Astra.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-high-Fable.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-high-Luna.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-high-Opus.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-high-Sol.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-low-Luna.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-low.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-medium-Luna.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-medium-sonnet.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/validate-Luna.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/validate-Opus.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/validate-Sonnet.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-20/command.md",
+    "layers/slash-commands/common/common/upagent-pattern-20/description.md",
+    "layers/slash-commands/common/common/upagent-pipeline/command.md",
+    "layers/slash-commands/common/common/upagent-pipeline/description.md",
+    "layers/slash-commands/common/common/upagent-run/command.md",
+    "layers/slash-commands/common/common/upagent-run/description.md",
+    "llm/pi/common/meta-plan/fixtures/canonical-plan.md",
+    "llm/pi/common/meta-plan/fixtures/invalid-plan-with-routing.md",
+    "llm/pi/common/meta-plan/fixtures/loose-plan.md",
+    "llm/pi/common/meta-plan/fixtures/route.yaml",
+    "llm/pi/common/meta-plan/meta-plan-format.md",
+    "llm/pi/common/meta-plan/meta-plan-schema.test.ts",
+    "llm/pi/common/meta-plan/meta-plan-schema.ts",
+    "llm/pi/common/meta-plan/route-defaults.yaml",
+    "llm/pi/common/meta-plan/scope-leash.md"
+  ],
+  "outputs": {
+    ".claude/agents/adversarial-evaluator.md": [
+      "a491efcf3a4a7a178297e123fcc2331a20bf2596183758b3263c628948e4ea54",
+      "6196150f0b926491fc252d8a61fc2b8a93081d76ae28682d758a10eec77f8277",
+      "0494f4ec584a34a1d6d9cc27ac632b64564a01060ee90ab6b965779f05df5d48",
+      "0ab3fa6f1d1ef266654eead8429b9c7830effd9bb492637372fd12ca7bcccb58",
+      "0d6de3e41473a2219d76b02c7389b2be271f105ac8e1c6290a092243ee49f4f0",
+      "61ba62ae4804015ccfe3fce79b9c28ce64385617786b027a2de93e5c6d25da13",
+      "855de23b66106d9e7c3fb27b79c4d2c8d0804df9b9721a8387ff9defdf29404f",
+      "8f00548dcf08e607db6608c0c0ae956bb7428aad90587d503e2b375329eb628c",
+      "d459d94c1c7e86884fea31d3c6a090390da3cf29e6e590cf442a36aa5a999736",
+      "dee92358c651ca7192c7021aed791268f196cdc0fd1a278db8ff48ba622c9181"
+    ],
+    ".claude/agents/intake-clerk.md": [
+      "43b3d579a24e5b9fcd1ebb17b00fbb7fb61d39a77c745a978bdb10cf8dcd162f",
+      "05998442f5859e6e8fc3e60280316d7d27867f12e5441a772a6ba6cec34dc032",
+      "6c4ba62f56dde9adc067ac1d557eb4c417f3ab2574ceb59cefb8c71fb94033cc",
+      "9b139e9da4818c5b5fe490fdd281c19b2e1eaf149de0794f9bf630b9599dbc9f"
+    ],
+    ".claude/agents/model-picker.md": [
+      "a58ebee4bdc2f64ab22028d25ce655db3cf9c85c27f5c62955c1e35e10872aff",
+      "20e8c1ac3ac129a4e5794fe400bd05c6604f10172faf43423f5e36703b5019c6",
+      "4f10be76287df6d3ed27e76b30ef456b01e7abb9869ac76d68f10ce233835954",
+      "66e959297c8a45ccce04f458717d1f27452d121b6ad25d9513ebf14ad5fb36ec"
+    ],
+    ".claude/agents/phase-evaluator.md": [
+      "d54134949cac9428cc1e086a50e015afd6685c109b1932097fa997aa8e1fab52",
+      "5cd29bbe0591b2419a9f4dfbfd6f83cc75e2c910f09ab54fe16f14a6700845d2",
+      "2b154935685b83c8a8033c34b5833665319b1701911845a51b8329d0319f1712",
+      "7ba7edc0fd15f3269e1d38540c31c6182160ab0f34ac3276e91794ae470b27b9",
+      "8174011fb76b2280e7c2684d3a44d0bba4b27b049faeabfa31a70af6d493b6cd",
+      "83f2372f74039362b5bfbe59a6c76eaaba1081667c13e5c816466cf486f99c6f",
+      "e2c8518896f34438e73a555fe71dec760eec8575840c4272dad7cd73279d76a3"
+    ],
+    ".claude/agents/phase-watchdog.md": [
+      "15b653f7278db2b3472da0d9e6350e221a9cca58cacabf36dfea7a82a79cd84a"
+    ],
+    ".claude/agents/plan-lifecycle-watchdog.md": [
+      "ae1a2910af685a5fee8be469b526cfd7a8899a73b3e1e149f682f8b18db69f99"
+    ],
+    ".claude/agents/plan-watchdog.md": [
+      "1301064d5d1457269d84c13f9facbb7ecbb70f928df814e0954125c44cbc94af",
+      "446ce7ce0da93a07771afdfae674d875f0eb8142fd36d00f3f4559f4ba23d018",
+      "450919d20c6060ad4bce3c65821ec4a3cd5448719dd9de33bbfc82fc7b490054",
+      "9beaa59969684823a8889528781d6e8b12ea271695be349f643014a2391147c7",
+      "da1a0ffb7f52dfeb28acd87fd442597fd10c6d82de8dc37e75bcc9f383cde38f",
+      "dd273532ae6d96c853dcef259b43999f9a593ab9c57306940834f3dd0f5548bf",
+      "e12f6290725a170061d76a05273fee47b1d175108562b524a66f84f327be5e47"
+    ],
+    ".claude/agents/team-pulse.md": [
+      "970489955ad6003bd87d8bb42e275c5dbb3ec65415753c7fe45c46b2a389feb0",
+      "012da7aad88391ff71a62d1b9743a517918ac7653da23577b53d5a90d13279f2",
+      "19c7ede19d293d79a3a422bc301a3b62db43c1094f106711e16e0a44351d7a26",
+      "4a2b0ade21822785edae9e2ad9a5619ce1800c74d230cfceba10a78f15953e2a",
+      "7b063795663aa9268f76d11e999371166989f7e14133919ca8be8d2de90302f5",
+      "aca0a36e0cd6d168cd72d2decf4a211ca8dcf1a65787d4865c0524b09371da74",
+      "b76432031b3b79e5158c94a737475ad7d422e95f325c1c92fdad293b8ce25742",
+      "d2fa27591c3082618667e3c0aa123b5bdcf297fe5833d580d66a48dd788a1ad2"
+    ],
+    ".claude/agents/upagent-account-manager.md": [
+      "c57d2bd5b412646f5aac71d71274ed5dc72105ff30d7794d5b8cf7a4ca1a9e36",
+      "2b7116cae62c001ae212fc8a9bd2ebc35594db65e58108b34054bb51ecb05a21",
+      "85228a69d2c0a49e4e6cbed572ca41bd76bb423fe6e6f67f7a953a1251982921",
+      "feac2bfac627a5ca73b9d3899ee33875b8e63e56172f4bdf7597a3b11d58c69f"
+    ],
+    ".claude/agents/upagent-checker.md": [
+      "f40e0cfa1a2f7f2bc55624d0d053aeba94ffbb0991e938b6b255f2912d229a2b",
+      "c93a5ab8d180f703402b382f549a606a9b848993334ff00acfa3ace9bfc14e9c",
+      "afe46d2d02c73ed153b59b1ad22e9451c2716ab495ef127d1cf271bdbe30c4ac"
+    ],
+    ".claude/agents/upagent-rescuer.md": [
+      "7b5e9610018d8793074ef315730b94e630771d969b4fcf1cfc4951c2ff9bd81e",
+      "9ff570b8a4c3217d72f75eb6807b71bb8c030bdfa5eb658c61952828c9ed2286"
+    ],
+    ".claude/agents/upagent-sentinel.md": [
+      "f09d4331bb9b2d1c0a78b91de020f9bb4b9ac2f208befa2318d92f097734a8e3",
+      "e16c6c90051c7133a8defa3d6addeb386c7c37679deaf39de21132e95fe37879",
+      "89f01ca8d82b26eace5434c54ce1b07fd65284013501c4314816e198f5833c65",
+      "a9db32de1a06d886319033df16b642298ae44d82144c155dd33767ba4d64483e"
+    ],
+    ".claude/skills/cc-convert-pattern-10/SKILL.md": [
+      "ba26a3b3f45e8fa5f5c9f9fc50db84dca00e63741da9e81a6f874d2ab9d1a03c",
+      "20e27160306870a9dfa3705f5c556c1e0194f082d3a015ee79df44e6e16dd32f",
+      "3e1e038bb22db20fbd57227f5fd951450686376e636db217a590674eed552516",
+      "a56bddedba3cb8e7ddfc5c9a56aee831b02fb72bc932b7b0a369f97bdf5fbaea",
+      "eb9190b46ce19b696066080d776fd002b1225683c4e826bcdb443740eadd69b5"
+    ],
+    ".claude/skills/cc-convert-pattern-20/SKILL.md": [
+      "1805c9ef27d43ed6516564ee7343d0aa5a8b50ed862c420bced2330e61f4d2d0",
+      "20368cdcb2748d42717c400cfc7bd322dad1bd662607a5bbfa0572f1e68e68fc",
+      "93b614f1cb2fe48317c0a67f61ab5a1f199b6b14003729a8f265aab3d3ccc2f9",
+      "aeb7fb2ed116d921b872e8e7de93d7b3c422e9b94f8df3a3be0e86326df01926",
+      "fe70399c0c204fc55de5bb709ac5cc60e7040c56cfbba0dc938d768781762a12"
+    ],
+    ".claude/skills/cc-convert/SKILL.md": [
+      "ee2e38c8e4d71d1230e1782638981b70c4cc6fb0fc20fd357c84d6c37ee2a781",
+      "4d58a5fe9e3e0ce0d9415af0594ff0268aeb66ada861b2b4dc91e7d3e4ab52cc",
+      "5c52f97d3607e8dcc8b070c34efa1596a0a0d87b2d6345a3cebfa0eb41d2cf6b",
+      "61fd2f8f820a78bcf69d3e43925991e566729c8a1d2528a18ea07afa589d6a33",
+      "6af3097218475243f6e7421e8dca573beac4d79e6965385941b2b08e8178e20c",
+      "d59324f71f5521d6d380b290b1f4add81acbad0deb82fd0765594687dcb109fe",
+      "fae03a01367198c95affe8febe68417937465625f51210e1a55beb390ccb4222"
+    ],
+    ".claude/skills/do-convert-pattern-0/SKILL.md": [
+      "20845c71790f75bbd1f704eb617b7cd0cd516b3d6362e406fae632dc3fb32d86",
+      "230902a1f8a49694b962213aa323ba7e20f2cfd0aab83b542dade9b36b3e440e",
+      "2b3443c4829876bc3b5f39054cc3e2b6831482be284071f9821791c7531e9694",
+      "d7f5bfb5ed184fa91cbc374e8f17d9b17022469e151a0b01c6dd867e22812b09"
+    ],
+    ".claude/skills/do-convert-pattern-10/SKILL.md": [
+      "914365321af7424212706010f2417a8ec5ec53f95715b3eaf02b67dc80d4fab8",
+      "578b0333da61a7b33ad7b6e0c4c8306dfb1fc44a6e57d9857474a5191bf8a288",
+      "a3fb61a055956fe15ea8a9bc91dac5f4535b06a851bb3c9cbf40d3c9694d6b80",
+      "c8c1d2e2f9f500b9628a6a71cd5ad6217a8145fd72d917b1fad876503757921f",
+      "d57209d67debc292c59e4ffb030da76cfe1c72c97b62591097a9a3c1bc808647"
+    ],
+    ".claude/skills/do-convert-pattern-20/SKILL.md": [
+      "20cd3bdc9679012747b3fdda90b56856698a2ad85726e20512565a487f598ea3",
+      "0f274818b0b855fec1984c7bdf6c2cfbee291f79c4246715bf4e22c75c85301a",
+      "683e993fdb77389897b8b70eecb78059368822e1f6efef566997e8c78f0edb59",
+      "bf07e21ec7b2c5288d2ff22e56aa02b167da18a1300294f448bb04b619b5d10f",
+      "e2ae0a5087e47f2540cd732f1355b16b0eb809fd773c869f28f162efa09046eb"
+    ],
+    ".claude/skills/do-convert/SKILL.md": [
+      "dab9084aaa7b2cd1a9ea29f74b426048fbe6dab73dc388766b780ced560f513f",
+      "1f43d6c1ab7b558b284a71550e7da34a0eb4f7ddab6bd0c07fc3c54d0763c07f",
+      "3de4beacae1a5239b7fb3fa0e8302d8e80a105d78148df9fee37fc721fc7d436",
+      "40a71595866b5a1f2916af1faf3a65de07b3593db77c69c84ddfba648dc3184d",
+      "4abdfa7c469eed1bcdee3e81a58a466591b8382964e194330fcfc0a0c63d021e",
+      "5dbfa71e693a6844708155d8aa5a016635505b3b3c8aa9b4bbf6faf2d4cfc966",
+      "61928e034f7262b4ebdc7c3117bd4bb36dc14fc94c19e9e17daa0afd5db9863e",
+      "b9a6bdb7a78a8058a725082fa5b194231f38d49f13c4eb2d322d5ebbd6a22308"
+    ],
+    ".claude/skills/herdr-control/SKILL.md": [
+      "5f02e5a771307e0d1d6242094f3fa41d8734fc542adff1a64d20b614c803196b",
+      "c261b1ca109c04586af44e4c7edf550de0be627cd945bb8ecfc58091ad9c68d2"
+    ],
+    ".claude/skills/herdr-phase/SKILL.md": [
+      "04195ee214f7c6fdaa907e1c3b0c1bf25b7d7246db19210793c183bfb1865bdb",
+      "05dc3407b787e095fe9051a6e31c995ddafbd4f3e4f9663db2ae6f887e37fc43",
+      "0d46e0e094eb27735b44f4b1a5266a89d3bb1b7cec705bd2b98779a56b24c686",
+      "1aa677a790439477d169c757187e135f92a6b06aa70b90ca7292e7f2a4460cde",
+      "2ea87a8950b174346d5e7fd4392734bea62e0f51ef67d7c6a028b38191896d9c",
+      "374631ec95008ff62011dccbf28e5a1027e2f1a9086b6cf30ef00ad9b87b56b4",
+      "3e910e38ec082811000bf488d7f8671cf7a7b4064813bcad68e4bdc77527e906",
+      "3f8925fd945b627c0ec13beef4d407edc652a7f4a7d3eef87749cd167b562d88",
+      "44ead0bb7fcd5cf76f3b32982abcf49032868deeaa0ec4c6cf678b565f299fc4",
+      "550e0eaa17fad3de93a19b0eccb96caaa996009822b73dfca3749b9b05532ed7",
+      "62942d150a0d4d754e32454d60820bccb3b8e467f7d0ba35bd1a7acbafe22efc",
+      "6b8a9141b18b73d7e02c8d99f1ae3de2f5e106e3792b38318475e3b90cf205aa",
+      "6bd491a7bb357ba484536cee3eb439e568999c2e3f67b8f2457ee1176616696a",
+      "6d4b2d6269e915de36e1a83098d5eab26a1b8d8bedc6fba53d0171b58e2595c6",
+      "83f152fd952069606eb1c2669934f2e887ea191ea428071f6fc3a50c885c492c",
+      "8887573b021eb518f1f22873a795512822a1a140fd502ba8437563efa90bfd24",
+      "9c3b8ee3bb376181ff2043bb86452ffa24369431f9b5b0e32ef2476cb6945d5c",
+      "9cce098c7749fca0fe4b8f4943c8f7a760cce42558945d8dc61d3d9a2c23a68a",
+      "a915d2197258cb4d4e8d40ddbe7287f2d04117e4835fcebe2681559b7a2456cb",
+      "adfc2a0779015b2aad36868b6b5c029670d06d14fb8b4ea7d2e1ed2305c164aa",
+      "b686e87ac965e3eed2849b333c9675ee32ef66f5eb19d8e30f48bc151679f42f",
+      "c20a06f75e8e4618c8647802a9f2505866c5b757d5d8e0b7daca003b8bacf052",
+      "c2ce89854b4111e471d83c1a814ad4f7ff5867afb07077f494a55e66aa9d2ce5",
+      "c7d455d376a4e5feff49b354db8456bec19c48b1c97643f26c9a64670593a871",
+      "cfd15b35d2f4677b39d6f4553c4af42350ec6c12efa2a1dff838f7b5c7ae1744",
+      "d336f2d89d2a774c3414480e57b9c5ebf68565e1c6d0c8472d85a2749261b762",
+      "fd3c2632fbabb53459c94a75644c5a840e31554483289dc997be9eaefdb68074"
+    ],
+    ".claude/skills/herdr-run/SKILL.md": [
+      "0292674d1cf0e891b74282cf3d9ec6c63fcc71e88e0f25ad8140a88a5621876e",
+      "0d3c23aa050654df1ae9befa63024db5d0291194dab004f1d70de60c4f83b50d",
+      "0e3a27aaa617428ec42261054b8b1c382858e5fa4017f34254dda982379c9210",
+      "1013f0a245b9bd468f989dceed0589be66243e41a400237158eb02a31a10c37e",
+      "255c08c7889fe37577dacaccd40edbd7759b490b9162a11f88c3d7b18c4c0593",
+      "27ccb3f27ad87faf9bf856e8615b7297ad4e213708df4fff1044200c77b1edda",
+      "37ef2958bf4a670cb4fa810998b5eb80faeab95706142892421e4e3912bf9951",
+      "3a4c470977b31b0f14dfe7125a4fde82d1674ab1a357237d93f92a8d7984179b",
+      "3aa1e1b50b277391f62484b5b2bbfb566228984a2cf9ec37ade36160c5eaddd8",
+      "3b09ef2b7fd5f743ba18e7239a4afdf66bfcad409d6510ce194eda4b6b3b6792",
+      "40b636226fe1578be2f2f5a0c9747f1aeb02528dd11cffe3c0de659ebfc87e59",
+      "412daadd764a51711cf1f68dddc7301dff04664bfb55680633ae3ded811740bf",
+      "46e82ece32b62bef56c3b1482ed9c35997d6efa7db2bc93f17176a401a2cd094",
+      "53a7b217c9d692aee390ad1d28094118fe5e1969202d507fb4831c0a2b5c2925",
+      "625899624a2bf846d3dd4ecb29792b3e6700315f3027f3d2ef7422dfedeff5bc",
+      "6cb97bec03ad62865262ab941137888d7776a140fcb7f3f71fa1e0162b615004",
+      "7848ff2b6802dd8956e7351ccab6fc6a84f6a3635f7bfc87d2a516fddc07f17b",
+      "83237d2d3ade2773b8c5c5cb3300cd280ea1235146d1330fd6a9e008c324fc6c",
+      "8856afa801f7840eb792bd4ed3fe8d481fa35e61033c6ff0ba61456f7540bc60",
+      "91c3a538dc202f7d726048316c1d3c3a0d39af3fb937ed51723cdb917d7649ec",
+      "92fc0d39ae43d44a37c6022dab86f92b7e1e8a21d84f287acc9d4422a0e00b78",
+      "954e23e3bf74fedc3a3c9f6635fee7d33c186bb656adc9ffb27e618b5a9f2f27",
+      "98854d99bf46cf91b9e5e4f1a2885c3409c84c51dd8d968786df72250332a5d5",
+      "9d896713dd59bfd2243713dcf54781ac748718490967aec0c0dca474ee7350ab",
+      "a1c237884cfda6126f707e0246cd2a891c260085d6b142ffbc781842b842d287",
+      "a2f065d62e6146833d9cf840d277f10b23293ef0663c9564b2536b433e7c2fb7",
+      "ad776ed3243d863015cde8809e6821b537e8687d6bddecc0a749c65f48ce8f22",
+      "b0ae3e1d08b431f2227a7573d647982e91655a66d4d64b68cb4521d5fe85abc1",
+      "b46ef13b2b09f298f2e17b4bdb20c05160b5f17cc15bbdd3395e7cdbdb362245",
+      "e96adb252bdc6977b88b674574ea625eac8b168794ae88cd1b5f9e63347522bc",
+      "f48b5bede1085d6dc0cb2128f54b945aee7dff0cff72c9d7d6cea1231272ec8c"
+    ],
+    ".claude/skills/hil/SKILL.md": [
+      "a37f60c0835c862e1f0eefb88aad4d7715fc6fe735753fbe49e8cc6b2ca85a20",
+      "4a89137a097987419d21b762673f53420a4b8cb2a925a9fba30b1835ac26f38d",
+      "53e0a2fa6d9084f48fda801ba057890736bfce72c905213182021ab88edfa0b7",
+      "733c3e60ec6697b5a157db7745442641c69ffb74d0c0e8de15d4e0c43f48c597",
+      "d17db3db366c83586e587dfb283e1dc5c709cd2586cfabacf73e0c86228179b6"
+    ],
+    ".claude/skills/hub-connect/SKILL.md": [
+      "8824f8ef6ecc72cbc850daa9330d621cdaa98f67db6fa83790bc03f85ece1c39"
+    ],
+    ".claude/skills/meta-auto-run/SKILL.md": [
+      "0297cc4e088763d9ca439023827383b36c75bac4628509610f6390ab2e7433ac",
+      "291ed2cd37873a4a43de0559ebab7baf70ae0ff6d0e8cf98df4ec2badcc0e953",
+      "a5b3b5c32c3c87f1928083e5507c5e24d1dfd4154e64a33dcb5654c7770f16ba",
+      "d8a3032e76861a4eb1c14b7bb611234b5349195fd3bb031fd60f43dff39aec4e",
+      "dd4a77c1e3bbdd752d88b082fe6a20a739f23e9c2ccd458e8bd9eb54148e7f68"
+    ],
+    ".claude/skills/meta-autorun/SKILL.md": [
+      "4efad49612a63038832bb48384de119544f679b1fc4dafaf7def0f73d760a61e"
+    ],
+    ".claude/skills/meta-cc-plan-and-grill/SKILL.md": [
+      "02181ecb951fb96a10a1083455892bd780daad237f6d14ebb6eb898b8fee1ae9",
+      "439210f02bc5347bc504dbf53bf7f89e25bdf7453f92072b2817dba1d509a3ca",
+      "5d4f12814282753aaef475bb4517886d5b5fc1f49dc3e38a087b37b97ee0380b",
+      "5d5878301d8d870fcfd4fbf62785b1faaf9d70de3f1415bd7941c8cd30349d94",
+      "5fa4c9fb2826d96f9ead7e6acfe74d87b3d5edbdb8681a70d1773c8f5113d211",
+      "6474faf7c8ab762a0e728a31c2040c4810b8524315d313e64045bb713b163cc5",
+      "6fee2e9238939ab61ec95d52a5ed6893a8751386fe1fbd771fc178c27ed833e7",
+      "700c56ffc21c5d60def716f80f69c954e5c1e8ebb2998ce75438b0a51e6fd2f9",
+      "747097a96952768d0c93dd3f9f73c14457526e02ee7357a7dd1c1362ee18ccf1",
+      "82bb250b752bfd340261970a0376dac514ecdb80649f2e25edb89e1e4626f34f",
+      "8e1f780e7239677c77f15373dd1e2ce7de399bc96683f17aa60d35e4f13718f6",
+      "90d7bbbba2d6a917edbfd32ead3425c29e8728908ef56d6c883dd9bb1378e0cb",
+      "9858befc62ea72f994605497be1c8fd3f5186a24963b0a5ecb6f8fc25f778542",
+      "99ee7faaaf45b0500370fac1a629927aa2b058b3706c78db1f307618ee2209e6",
+      "a2df53b464212cef028f009d014b7c385898f0a18a6d6d2c6f50209a1c6ce9ea",
+      "bc64b1e9bcf007d5b575fbabd64c277c87dd50f4a17cfd0d05a0152fbb7815d9",
+      "bc9ac8eb3ba9ee6ef05bb466b8419b30151f37145cd0bf5bc9df916d810672ea",
+      "c7e52d52a63a5ef56156d912511275101d2656bcccde19430a54d7d9c5075e96",
+      "dbf0ffa7cd057c9307dda64ce0c66db0fb959b93efd739c3944c4b9ecc59279a",
+      "dd32907dba9200bcf00f51407573c4a85c6f7365708130cce24395db71825f68",
+      "e2f843142f9af94ed2a6afcf686d4bd862a3517a080062b5cff9703cc6349884",
+      "eb42f9bfb2f4540a9cae44b56e762e69d697a6b13f857c5811ad4cacf4bb61e2"
+    ],
+    ".claude/skills/meta-cc/SKILL.md": [
+      "428d4911a1fbd2819b40e3f41a924a15aa2eeee0b908d64bee8515dd07316876",
+      "6a0dd12bed3ed730f5ba54efe651c199b3900dd33613a9b5c5651ed6c2ffbaf8",
+      "d80c6f796c4cffd9357b314b1add394a956d09c804f849c2f336793ea4984802",
+      "f428734d1055c00b1353f7e1bd835f128bfcd1ce402052b611ea1000636fc984"
+    ],
+    ".claude/skills/meta-connect/SKILL.md": [
+      "e137b019322f7af0a2c6c87a14e32a45e357b9ea320ca3dde2b10c12866f8bd8"
+    ],
+    ".claude/skills/meta-herdr-phase/SKILL.md": [
+      "1b0490d6b675ee8836bd95d05ed6a94222aa14aa8dd212a29eba3495bf50e8cb",
+      "364ab9a9eb63221fecada431a44d34da7b5608000a4cf0a76e2954629888527a",
+      "6e5f1761d711be9054d3bdc604e77ac23e4a5f5f888c8984d9a676bcf9e62f96",
+      "aa5124356bd54c4c2af673bd27f8a6f665b2f491f6ae5dfb160399a924a2ccc4"
+    ],
+    ".claude/skills/meta-herdr/SKILL.md": [
+      "144ad519d01f343befb0102a6e91de2824c8037a6e376d677cc797916f4afcce",
+      "cde30f9963c28d1a33f82a3e0742861348864083917fc36df7b6fbe684f996db",
+      "eb2923da3fdfd80f545045f239b314fa96a3fe13c79fbf1acfbd21e0019abf51",
+      "fb5bdd1b2663a913357cc642a8cfa53f4bc5920332446d258ff1a995d562d1cc"
+    ],
+    ".claude/skills/meta-plan-check/SKILL.md": [
+      "042369024fd343675d122c48fb44d1bdd6103a311d61bb16a001c3b7ba542242",
+      "0891d00a71a41e1ad0c77b10e6e8890c50cfd440a6d74eb8daafc2e0f5ae5558",
+      "2bcff030ca0341a95eb083a7b13f78874e1179328d7a69b631608407eea350a5",
+      "300375dcb12ca01b90f5369c44cc9f27709655922685603c1695d019c753c4a5",
+      "76bbc5c3895a9702dd27424de2e5096dcf4200ec1d7ad96d289cd7886132fd84",
+      "7b7748ae0142f35741d9be823e295521ce829c7c9452bc45fee2d00dea96e5ee",
+      "7cc3ff991cbdc5d2a0401a0fe3cbf81d35f7a9442807e0f8665b2f3c27bc821b",
+      "93c7934ef205d1e65f7117be6fdb6e3928c72bd44640fec29d8db27bee8ecb3c",
+      "95c15abe646a393f57a2afa6560a8656af8394ec8dceceeb93d28bf9c59fcc5b",
+      "96919f19d083ec4371fa49f7220e1f72a5c87b1aa62b753e8bbb4aeab6c499e8",
+      "a5600175ce5f841a8b218ef042e07e9ed63c8c530a20360ca7ecbecf9bbfceea",
+      "a9c8a7d81c52533047d892fe887bbbaf90b9d52c9ca90e51932031ae1fca71cb",
+      "b3341b995e083b976968eb6782500cdab1b2068cedfcb91ef2a333cfb65080cb",
+      "bc10064218d654599d239727d0dda20cd86bb9ff93650320c656a217e86c5334",
+      "c253316da2d4b4cb7ca3928ee147efde359031f484042a4c5862a1cb41036921",
+      "c462e37e5384eed5d5022e1da555f7d96c8497a969c35b4545bb9ddfa0d3bc03",
+      "f9e86a42064f4718a8a977274dcd967b8fe168ee84f5f4761f385d9530fe1e01"
+    ],
+    ".claude/skills/meta-plan-convert/SKILL.md": [
+      "006fe9ff9fa81ae9c5bbd12bb5494b8837bd48fce82c2ff34cbc2bf3d098a754",
+      "0e37943f61758e260be55b389d982c530b78062a7bd99f06c30f840c90a1ab3e",
+      "1341cdd8dcc45ff5eb1494fd1d824d9f5ba90c86a91666331946645ea657c9f9",
+      "2a916d243ca42b3269c04a05f9fe99240b22673af30b2211557a7797f1603a3b",
+      "2d733e81eba93402c8dec8dc985794f63620c46709809fcd34bf2a4961ddcfa1",
+      "2fe1ad4c95cb309e61427fa201afbe87932737d93821e4e08dc8b03349dbc43d",
+      "509f2f2bda5e9de9622c8b3d4854d912bed4a84b061f8daf4727bb9cbf066d9c",
+      "537ecefb3c04488c6c0b7ef4059383328ca8483cd7bf027de1b1fe180b001bf2",
+      "699e882f09b1a858704b4f6684d9d310c80dc96689f5363e534dc25423799fcd",
+      "91030f7bacd11b0dd4384fad206d4208f0d43911d4de48121fe180b9627f83de",
+      "a3356e47c9e58138c1954180be6c5d55074bfeb26570f33382bb89e4d7b1cfc6",
+      "bdc2edc032d5b454cd84d4e985dd579e5727a9f63ecbca305aef75fa06ebfcfc",
+      "cdc889ce72e0400c163413f329cc1a5ed499b6106771979b1da36ef4d4debf24",
+      "dcec1575a007501f97f9128065c7aca1094025d664d40aae64dbfe4aa4ba887b",
+      "e48d4ec989289a64cf8219d9b295fb6f519525cc8acde2ed6fccacf9dc48d0ce",
+      "f38fd31194bc5f7e0ecba27dab355e12a39b6868ebacaef1b1bae31e43e43dc7"
+    ],
+    ".claude/skills/meta-response/SKILL.md": [
+      "aba7a96467ffc34b8ac30ad43bca8c7ad114237b5c405c2ef3f17b4b0d7d13df"
+    ],
+    ".claude/skills/meta-run/SKILL.md": [
+      "b463e34bb251458845ea9b004a84fd2bb47ba3d8dae784944b6a83f130413001"
+    ],
+    ".claude/skills/phase-leader/SKILL.md": [
+      "a0d3c5f75232904c988091fc37ce6f5d7c8b1f96cf50d4771c928217a1a0069e",
+      "12ef6819ce08801bd08a05daa0fdbd7d31fd5c8bc290b1b4e5493f0610b10dbd",
+      "31f5ef7bf70ce1aed43fed926efd841c7fcb106d0741369b4cc62b098d2b4b82",
+      "4fabf6dd0fab2abf9bc9cccf03cea039e6e3a1e16156f62e784501eb63972553",
+      "6a47c37da3ef7fb9b21803a5117fea4c237c3fe9be54b562757d073dd07fef7a",
+      "6e1a519c82b11b2528a4bdd62648d40f5636cf8afe3612a572031a568c0e8eb1",
+      "942813dc6f968058e7e5bd7b2d8a15f2a9310aae0af38fd180db9f3c91e44c3e",
+      "c916c130273b6de933f8d51bc35a1c5552010268829054ab34d88ab4521e38ac",
+      "d64e6dce8b9091cdb6dfba50e3e686575ccc637308ca25af38d9af535bb23bbc",
+      "e8b0c2fd4d4fa9c052909c8f140db0c37109bb1e2d18d5f367d10cd7606b05e6",
+      "ec0d241b559a60075568ba7d0777a64a976e1f00662acc2e1a04a799154992bf"
+    ],
+    ".claude/skills/plan-implementer/SKILL.md": [
+      "aa8bb5548c25c843ac58bcc2af4a789771f7d51ea8404dce3da69bfceebaa835",
+      "1bea0d9135c067154a60a9d56730eac459bd41dd0a25a251fd9d6b0de911427c",
+      "1c64a58eb04be25a6b78a01bf49cffa9b76a8ccaeaa4256e03242e51cc6da3da",
+      "3e11c8f47a0c63d4303f2a1ccaca226d1e9e0ed2c440a8d15a4e48a3e82a529d",
+      "8ad8ba85c47347460544a37f7dce773726920b2e242c67ca2d5c5c25a09a990a",
+      "9b39a1c336dbd3e2a02f28213282cc1afec79930a7ff4f8173b0328afe7271e7",
+      "ec1be12a89a269b1b1b062f443c547de855eb542ff442c85c4d75635673552bb"
+    ],
+    ".claude/skills/response/SKILL.md": [
+      "2ae41285b5c5c3f2cddce28d548f95d44fde15520281511ad6100da88c87c764"
+    ],
+    ".claude/skills/run-phase/SKILL.md": [
+      "1d922a2ede9cea47fc8e52912a3ad91e48fbcd5fe2f5bf7191e42c4f106d8a2f",
+      "1ec82191976e3b793fc3b00276ee2f16d9ee29e2171adefc8aa85592e7713631",
+      "23f8d598282c795cb552327e58f2b20b851d31d28edf350283dfd9bf0f38cbe4",
+      "58b7e7f5982679b2e05b4b612a2661c35d74f5202ceb69d87440d243bf1c955c",
+      "f122a2c24ab9950ac63ab35becee2c23a4aaca6f4fa6a08857620a6aac8697d1"
+    ],
+    ".claude/skills/run_phase/SKILL.md": [
+      "4be90122a42173ff72952530139934293375a9adc94442d9ca9bdff46299490a",
+      "5046297af0dafae8fb7e63f0daa8b20b9d6fa1a2a3c73cc3efe9914db54f0b56",
+      "9a05824673cc740a0c224b3d3653d757ff0605f098ba2a9243beda75b49a4630",
+      "b3f92dd6cca793a28b02c8141b6e2ba55a9f9253418401d60db8c95458289d04",
+      "fd14f10ae60c77f0b466cecff97dc8facd66fd89376717a03b7b412bc0240336"
+    ],
+    ".claude/skills/tui-control/SKILL.md": [
+      "8ec7b7192d4b7b1ae49d6964aa7eb419b401ba3066325a9618571bd4eea9e3db",
+      "0deae0e52db651b8932ffcc2645b966c29f9ce13db72e9d6d0c96b0bb1ca2c70",
+      "2611083886e55116066d312ff472a13b90eed43c2ac00ec08499c70c77a60627",
+      "8f15cafafd019655ec5f6e6609d6b51cc130e9f86f13ab303b82db8feddef186",
+      "8f8a39fe87f26f77a3c40d2d142d0dc3159d081721378fde828cfea2c78ff004",
+      "b02f57b5b88147dc8c080d7afc4d03dd37397345b882d6a53f28586b0fa87921",
+      "bc33269705535effbd7ad31bf369bcb069c0cb0d2f64f1e910aa6e102de2afe0",
+      "fd4f7c79ded0b1034410495f8013f27749b2a0fc7bc747e062fddb79dd23f5d1",
+      "fd6140b6e1ad5fab24e4cc2b5086678b9fedbddb7bc1730c183794f33930b91c"
+    ],
+    ".claude/skills/upagent-cancel/SKILL.md": [
+      "e4a1fbf9c23c805ecbca731cebe09eb6cde6e1cb96211a6fc60a1a1b2f017567",
+      "a087899730a74e5240f47c057e6acbaf777c6336899e748fcf1f7fb3743a1582"
+    ],
+    ".claude/skills/upagent-cleanup/SKILL.md": [
+      "430a3fd77f4aef0ae16ba21ff5ab9dadf39f315c02832f9e6794c92671324784",
+      "85c669e5f44cae7ab570eecc25bab882e9f9e26073c6ec06b5e5c3a9cb0b7f96"
+    ],
+    ".claude/skills/upagent-get/SKILL.md": [
+      "666ed144d0ef073774a49d64948a0c60a22e4a8e03211e5748607c7416cfdb69"
+    ],
+    ".claude/skills/upagent-ls/SKILL.md": [
+      "b6f2a160dec87bfe8e159214b450c4b1217f20d1e312ba09d3d088083e77368c",
+      "4d30b0cc9ab120c5d817e5e156ffd8c9a1197fc20bb81a4125f656181cd96cc0"
+    ],
+    ".claude/skills/upagent-offering/SKILL.md": [
+      "85c204b1c7ac7ae366183d2079e86d19cad6d57337b369ba5dd89ba99ab54d9f"
+    ],
+    ".claude/skills/upagent-pattern-0/SKILL.md": [
+      "2b460c00db8ff26a67bd83c99e42581e524607dcb6281d4478c7741690923a3d"
+    ],
+    ".claude/skills/upagent-pattern-10/SKILL.md": [
+      "a991ed1d04c9b1306a83ac7a6e405d3e5f915254295602b20bad6f697734279a",
+      "321bfae8aada6c550479f38a51571c449d640b00b090628e0ac9c8c5b32dadc2",
+      "327e2105a7063200fe71e74615c2d3aef1fab1fbe54cf4df3bc79d097d7bea38",
+      "776c9e113a3562f38e11003171ab5a64cdf2183762b5259cce621561931b067f",
+      "98a455d522551d63437dbb428860769296269c94e744ed49d20759d13297d213",
+      "a58aeb3b28cfeb63911d59de1f81116ecd9d43802c344f7676f5e2165c7b03d9"
+    ],
+    ".claude/skills/upagent-pattern-20/SKILL.md": [
+      "b6d030e879618780b55f6783a35b19899d2609f834960b06dcff66b248608787",
+      "60aed7ebeef880529bed245dc10102c3cefa1f5ebc904334a10f063fd57ce84f"
+    ],
+    ".claude/skills/upagent-pipeline/SKILL.md": [
+      "4a02893b6f9b6a437fb1691dcfb1139999816ae7490edec8dc770ffcbb395fd4",
+      "6f2032bc34b21b98f1dcf394029055b89857b01d92b3754a22da3274673f20ac",
+      "70a3699877ff0bed71a226d89fc0781c86cbcedbb34b6f7cba964965f762c22b",
+      "9e80133f66677138ef28630c27825dc430894ed75443349450ad4cfe70b5d612",
+      "a17f8c3915e4d73935b4bad20eae75b054506830e8e507f67fc6c83550f6315c",
+      "c99c3cd1d055bebeea44845924d65bdf52e4fa679f73c91ebf7823dc542df9f8"
+    ],
+    ".claude/skills/upagent-run/SKILL.md": [
+      "2dc8f31b595a156adbf0af2493151bba26b8cdbfe4c89792600ba88c54840852",
+      "061288fc4148675fda90d4281dab9ad9e9a4e2a401e4ff20dc7e79256724e490",
+      "1a9093b140a083fc95234ff05f3e41347d24d23ec3d05acd36b8e2f1acf12527",
+      "309519850b3c854d7695a4b777a527383a9f364aaa9f2cbf72cd0709163882c3",
+      "87e0fea7d177f3e331c38fe2094e2f969d0893a2efa1d0ecd63fbf75354e18d8",
+      "d4a4615c282b88ed4e0ad01093b3cc37cec72b4c6b12ced4b3dd699ab5c9ec9d",
+      "ef14113c69cc92aeedce49c467aa45570c44b580bad8224db4ff4eb109813b5e",
+      "f95a188a29c09b70a1ee0e247220942d6b3af4522bd66bdb26961adad75dbacd",
+      "fe2890e4874ecd80559560309088aa4ee5701ba10fb94b720e53a872cf49a0b6"
+    ]
+  },
+  "pattern_0_workflows": {
+    "delegated-implementer.md": [
+      "614ede6c9f0cc138a1c1ce844ad40306f66ff080f6a242526ce378961038fb54"
+    ],
+    "finalize-adversarial.md": [
+      "6c609aa67e1ae5cc3f1cbd0fdc778e0b52029ce1e380040a88c5bdd51fe03ce4"
+    ],
+    "phase-high-Astra.md": [
+      "86562ae2fffc9d3ba05f7ffad8f3bbe312136afe3cf090c2018bea46992a0d18",
+      "c26ed4022a8ea8c6e4ec98860702b272e4e36d7cf19dcfe2418de813797e114c"
+    ],
+    "phase-high-Fable.md": [
+      "0f6e8c84ef55dd20317e04a4238bf4533a531904179698aa12dba6287c5acb44",
+      "ee1c9321198cfd54c1cc4f1d93479cfa8cccab4af5c9389e7d6a201583ebae2c"
+    ],
+    "phase-high-Luna.md": [
+      "0172c70ad2e44ba2e8639efa867b0ddda57900dcf1aa99db03cede5038c9e0e7",
+      "7a23d9318ac0cc263e3916a860294132120f4d3ac79f6f7659a7657bd8c05ecb"
+    ],
+    "phase-high-Sol.md": [
+      "69c6759966f53b999df153be2735d1409ef9426fce6924e970d5af60da6a6f04",
+      "f9d43649019b394dff4790926857503df62885a1065aacad4ce423ee498d718c"
+    ],
+    "phase-low-Luna.md": [
+      "fdcbcd54d21f3c071e507ae7d41ccc04aa0761402a6702b21a911842d8f3bf84"
+    ],
+    "phase-low.md": [
+      "77dde6b0d1e6c99958d2bb0d1f531e513f692d0a2017fbd22dcc2c1b123ecdd6",
+      "f73907ab75dbb4d1355de13d19efd69aa29bfcb450d2043eaeb9fcbb609fb458"
+    ],
+    "phase-medium-Luna.md": [
+      "64adfa4dd3508079a28c14d8e5e4497f74c82ee3ff8128643e02181a09110587"
+    ],
+    "phase-medium-chatgpt-5.5.md": [
+      "62ab93093f983c3ecc27b5d167d1f3e3780cd373e9f928604864cbe34c75678c"
+    ],
+    "phase-medium-sonnet.md": [
+      "a0f74ad46bac4212d2db382cb757877170d3f208b11332ca7053c6f3c330968d",
+      "b4645f9deef9e97dcf73445054ca63b0b78fc9c2fd98073088dea9d231c68170"
+    ],
+    "validate.md": [
+      "0cef7ae26eff07023f67e9e4840f3caef1421df5d7702dd3249546219ac9e387",
+      "f0ef072de7cf654e92c7b8b7e55b0597a8b36147b0493ce1b14c5ba63c5486ca"
+    ]
+  },
+  "workflows": {
+    "controller-requirements.md": [
+      "0a46cc4615806d69cf76eff2c54627dc88731cae41584f9be0ace785fdbd0f2d",
+      "7c57432b93d874e011daec3f2b0d2ed40ebec27eaf2796d79e1703079f72359a"
+    ],
+    "delegated-implementer.yaml": [
+      "93b928d6e6958cc1f17658023373f71e5aac08d11557c4b12dd48a2f80567871"
+    ],
+    "finalize-adversarial-Astra.yaml": [
+      "2e583946049cea0fa3d32da460f17c9668ca4f5399ca030ade03e77a24df3d07",
+      "5e8a8135b3dd976e1aa402db4ac4ee138abb26595a06db4c3378e9f1561e82bc",
+      "b8e9e347d6fe50f1f77c69c02deb030aab2c4eedcc53cd0dea5371bf7253de35"
+    ],
+    "finalize-adversarial-Fable.yaml": [
+      "3445f05283ecb9fff2bae2e2c83bee7883d63a72864b1ddbbea266f097627e54",
+      "82af768d87c2522dd0f7da3ee8aaa451bbb5dc8db81c5b12abb8b66a9d8078bf",
+      "f1713afdb262b452ca92097b90a16be06334a91de3efe53e64d859ad92be47ca"
+    ],
+    "finalize-adversarial-Sol.yaml": [
+      "01538a3cfdb79d805176f9b90d301ca051d7d0d6b5806228512f8fc401e98453",
+      "553e26f4b0d402ebf695251462842d0f1ed5e82bbbb45edec12bf224b1784d49",
+      "5994fa1777df85e8980fe94302074220e635cc785dcf24cce014c44f2ada77c8",
+      "ce0fe6e0fcc9902baaac5b216add8acb28717ef378a2c84f8216c4971f0a7d10"
+    ],
+    "phase-high-Astra.yaml": [
+      "14eb28a0870e0e8c060a397f218177bd6ed6f0a97bcf8ba6e22bf8eebedb4f80",
+      "2156b9c6d56b3bc026f1472a4ced361aabadae9163396d881d3d97fc840768ac",
+      "48d62851659d916526109dd239af405145220bae8807a6233e837202ca6ea78e",
+      "7d8cd3cdcf56599e12f292568d81da7c72d79b8920df8dfec127e6beb6124aae",
+      "e6213366fecca6d26a8ed95bbce655fca35651d07e2c7eb42251751d61c5c620"
+    ],
+    "phase-high-Fable.yaml": [
+      "0aeeb28c4677f18ed3368c40bc5c95ba3c0dc70d7caa51a2f3c0696864f02ae0",
+      "4f526c36f1fa8a33408b3fa2b8592ab46bb1dfffe55d764c31264f5222983352",
+      "53911497e80c6244c78c168531879497483e6fdde137ed3eb2179499b4b0def3",
+      "85c3765fdd2f9e93f1ca834bfe68cff2155a16cd44746a5445fb04d7438d7bab",
+      "aeef188abccce518fdb699a48f53b3bf069ac85eb74872abf919e54830ecafa4"
+    ],
+    "phase-high-Luna.yaml": [
+      "0f2cd135503ac297fcf3503cb74aa21e29d88a894efaac5eaa264e550eee5fc4",
+      "c84e3a72ef54134e681cec54abc7e383b468a3fc6e829f0122c2977c42d41ddf",
+      "d3a3182e04484ac102c03586c7f118bde356bc5f872ceba65215c23c70779ca6",
+      "d6cab07eb9e45c4f2fa20c102687d2c9d7edf1860b1d00add65ea7e3ccf61e27",
+      "efe95f1e77abc6b412c828d5d38d041ad0dc36da7f06b90b769e3333242714aa"
+    ],
+    "phase-high-Opus.yaml": [
+      "1cfe9ff2be93754e72849dba712f2ca5739a47e4cf06b4abe3e2cb838bf8ad73",
+      "c7c3d5e06bb47a49ffe98e6f399a92017421753a03f0ed218219d0fa3df11f28",
+      "e54c8c28e99deb9cc4eb3af55b91940d837c01c06ce093ee06014cba41aa57e9"
+    ],
+    "phase-high-Sol.yaml": [
+      "2bea25f331a54d5bd802eb4ca1e8b1b4d8fbae8dd6eddabb8b6637c98f4e5d01",
+      "37043541cdd52757ff58f8e391ff70268421cfe89907a8c39d847141da6eaee3",
+      "d7e9dfad4254652e4178cf816d363d5b00f5d9820d90c74c5fc420b718174643",
+      "f4dcf6bbd7632ecd7689e3b997bb69a8cbf0d0a401c9887913a8c6c0d0c9faa5"
+    ],
+    "phase-low-Luna.yaml": [
+      "6047fdf6457b422738d504277efd81323d826c2f5aa0f0e005e2199260a7fb7d",
+      "68f3e672e5ce93655fc5f2ff6eec9ba8833e844db993fb42d2b71a10deb74229",
+      "7d63922f571c5659ede02ab03e773a0b3730fdd9379e5d607854f7f0aad9dd7a",
+      "c9665ba32170bd78321a3795beed7f214eb13918432fd10cb3e39a64d89d8a7b",
+      "d0aa5b9f38d3ca116df2382e3be2d3facf7a1bda7f25aea86edecde3ef1874ef"
+    ],
+    "phase-low.yaml": [
+      "29b3adf0fc80cec1b9c0f3c9153ba52aa0a4442467649e8c4fbaaf8b8d9bd807",
+      "3ebeecc8774a9586d200a0ea015fff79848912af574b12405767c1615418b80e",
+      "55705676b94b835396c4d19549c735e8a8fce18be50103a139ed196d936833c1",
+      "846b1905f429384a36d9fb734a8372b3a73927ce30d44440399ab9f15fbdd017",
+      "869eb3e14cd50a01a9e7eb1742b1bb4efaf6dfd20d46d40e7812f309a5392e6a",
+      "f69c956452ea3575630b1fcd616ec4f27b4cf520dc61412ae59a3e2c813ce3f4",
+      "ff9213349f7590b85070ce03865f7e65015160aa2ec09aee0cf7a6c6d3a8d6c4"
+    ],
+    "phase-medium-Luna.yaml": [
+      "0af57ff60496bdb0b76c93f01cc1c43708bc6361f0e07e995814af5555031528",
+      "57bc9688f48426365f50a4d114e8c9a615e45acb5b4a5b67899d277a28eadd1b",
+      "75f9c86cffb3307cba44e73986b8b342d38899e9a171f649d88a75ee0257cdd7",
+      "b0675d23f73aac0434930798e6dd92b4743f1038fc38083abdc47b8a9678b592",
+      "f6f408914281cc7aa2f0a60499af1e582c22cda7138debcaf31987c2062418b6"
+    ],
+    "phase-medium-sonnet.yaml": [
+      "7866d63ab47ba8874a39c10412ed838c26fcc608b954042c87e9f5c9ba7ebc1a",
+      "b71feeb1f13dadc01120c59af6ee989a0e0bce761f42ad5a67c6711fe9e6db81",
+      "be7a9ee8e1a598d85f1da22d213f4ffd40e34ef847b6a1407db4cd3c50002d7e",
+      "cfde4151119d6e02b0f3a5424ae73fa9627988baf3044d7e6651f6be28b5d692",
+      "e3df343ed74d65f52cfb9561a998917e50afc3d74b325c2ba7ca5451cbd2ba74",
+      "f958b2547054e1a9639bd22e859db3e7dd41c96eb3ba2d1799b9b1b547faa629"
+    ],
+    "validate-Composer.yaml": [
+      "9f6b47c48ff840ad6e1b0dda447ad3487f9232ad50834df5da5a111c9a37039b",
+      "c88586431caede4a12b1c2dc971c9fbf062f5d885830034d948d77f8c4e8d241"
+    ],
+    "validate-Grok.yaml": [
+      "f3004d2568571b557b5f2a58e0960788f42b06fcee008b6ae7f456dda4829e67"
+    ],
+    "validate-Luna.yaml": [
+      "6519f7931cf78db391c9572d62d4e1c782da056285b26f4e80fc4792c94be6e0",
+      "d8362c2f9d71d08a57d61eef44633e8b809037882c39e6176d29a6d0661ed6d6",
+      "eb0f0aa25ee620df440acdeb0e1ff5b57133b2923b4bf91f3f18a2e855ff3805"
+    ],
+    "validate-Opus.yaml": [
+      "9540e02668a656f517e4b768b853984b1299952a68f88079d1d3c911eb398442",
+      "b9d324fc9d976a9735e98587bb9aca764e18a60aa4f51528c26b8e1ab4caf15a"
+    ],
+    "validate-Sonnet.yaml": [
+      "1a41e9ebdd9fcb113ed59dcf2d8e92f0010cc0d3086b73cec322fff8ea4c51c5",
+      "b07a63e91c8aa6b4a937eddd02314ff4d5a001cba730a337066be3e84d694c64"
+    ]
+  },
+  "legacy_home": {
+    ".agents/skills": [
+      "herdr-control",
+      "herdr-phase",
+      "herdr-run",
+      "meta-herdr-phase",
+      "meta-herdr",
+      "meta-plan-check",
+      "meta-plan-convert",
+      "phase-leader",
+      "tui-control",
+      "upagent-cancel",
+      "upagent-cleanup",
+      "upagent-get",
+      "upagent-ls",
+      "upagent-run"
+    ],
+    ".claude/agents": [
+      "adversarial-evaluator.md",
+      "intake-clerk.md",
+      "phase-evaluator.md",
+      "phase-watchdog.md",
+      "plan-lifecycle-watchdog.md",
+      "plan-watchdog.md",
+      "team-pulse.md",
+      "upagent-account-manager.md",
+      "upagent-checker.md"
+    ],
+    ".claude/skills": [
+      "cc-convert",
+      "herdr-control",
+      "herdr-phase",
+      "herdr-run",
+      "hub-connect",
+      "meta-auto-run",
+      "meta-autorun",
+      "meta-cc-plan-and-grill",
+      "meta-cc",
+      "meta-connect",
+      "meta-herdr-phase",
+      "meta-herdr",
+      "meta-plan-check",
+      "meta-plan-convert",
+      "meta-response",
+      "meta-run",
+      "phase-leader",
+      "response",
+      "run-phase",
+      "run_phase",
+      "tui-control",
+      "upagent-cancel",
+      "upagent-cleanup",
+      "upagent-get",
+      "upagent-ls",
+      "upagent-run"
+    ],
+    ".pi/agent/agents": [
+      "adversarial-evaluator.md",
+      "intake-clerk.md",
+      "phase-evaluator.md",
+      "plan-watchdog.md",
+      "team-pulse.md",
+      "upagent-account-manager.md",
+      "upagent-checker.md"
+    ],
+    ".pi/agent/skills": [
+      "do-convert",
+      "herdr-control",
+      "herdr-phase",
+      "herdr-run",
+      "meta-herdr-phase",
+      "meta-herdr",
+      "meta-plan-check",
+      "meta-plan-convert",
+      "phase-leader",
+      "tui-control",
+      "upagent-cancel",
+      "upagent-cleanup",
+      "upagent-get",
+      "upagent-ls",
+      "upagent-run"
+    ],
+    ".pi/agents": [
+      "adversarial-evaluator.md",
+      "intake-clerk.md",
+      "phase-evaluator.md",
+      "phase-watchdog.md",
+      "plan-lifecycle-watchdog.md",
+      "plan-watchdog.md",
+      "team-pulse.md",
+      "upagent-account-manager.md",
+      "upagent-checker.md"
+    ]
+  }
+}

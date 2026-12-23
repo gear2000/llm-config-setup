@@ -1,7 +1,6 @@
 onboarding = false
 
-# This kit is tested against Herdr 0.9.5. Do not `herdr update`.
-# tools/install-herdr.sh pins that release; other releases need a compatibility check.
+# Dotfiles manage herdr on PATH. Tested with 0.9.5-preview.2026-12-05-47171967debc.
 [update]
 version_check = false
 
