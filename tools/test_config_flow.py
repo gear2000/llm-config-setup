@@ -15,6 +15,7 @@ that a second update is a clean no-op.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import re
@@ -688,6 +689,130 @@ def test_update_is_idempotent(tmp_path: Path, monkeypatch) -> None:
         m.RunLog(verbose=False),
     )
     assert c["create"] == 0 and c["repoint"] == 0 and c["prune"] == 0
+
+
+def test_update_retires_only_owned_outputs(tmp_path: Path) -> None:
+    m = _load()
+    home, dest = tmp_path / "home", tmp_path / "repo"
+    _patch_home(m, home)
+    cfg = _cfg(m, dest, ["cc", "pi", "codex"])
+    cfg["global"] = ["cc", "pi", "codex"]
+    for section in (cfg, cfg["destinations"][0]):
+        section["upagent"] = {"offering_sets": ["standard"]}
+    m.save_config(cfg)
+    migrated = m.load_config()
+    assert "upagent" not in migrated and "upagent" not in migrated["destinations"][0]
+
+    # Substitute compact fixture bytes rather than shipping the old prompts.
+    digest = hashlib.sha256(b"kit").hexdigest()
+    owned = []
+    for rel, hashes in m.RETIRED["outputs"].items():
+        hashes.append(digest)
+        output = dest / rel.replace(".claude/skills/do-", ".pi-skills/do-")
+        _write(output, "kit")
+        owned.append(output)
+    assert len(owned) == 29
+    interrupted = dest / ".claude/skills/do-convert-pattern-10/SKILL.md"
+    _write(interrupted, "kit")
+    owned.append(interrupted)
+    workflows = dest / ".claude/skills/upagent-pattern-10/workflows"
+    for name in m.RETIRED["workflows"]:
+        m.RETIRED["workflows"][name] = digest
+        _write(workflows / name, "kit")
+        owned.append(workflows / name)
+    personal = [
+        dest / ".claude/skills/cc-convert/SKILL.md",
+        dest / ".pi-skills/do-convert/SKILL.md",
+        dest / ".claude/agents/model-picker.md",
+        dest / ".shared-llm/this_repo/extensions/common/upagent/offerings.yaml",
+        workflows / "notes.md",
+        home / ".claude/skills/hil/SKILL.md",
+        home / ".pi/agent/agents/model-picker.md",
+        home / ".local/state/herdr/upagent/history",
+    ]
+    for path in personal:
+        _write(path, "mine")
+    _add_slash_skill(dest, "phase-leader", "common")
+    _add_slash_skill(dest, "do-convert-pattern-20", "common")
+    local_pi = next(dest.rglob("do-convert-pattern-20.yaml"))
+    local_pi.rename(local_pi.with_suffix(".yml"))
+    pi_output = dest / ".pi-skills/do-convert-pattern-20/SKILL.md"
+    owned.remove(pi_output)
+    replacement = dest / ".claude/skills/phase-leader/SKILL.md"
+    overlay = dest / ".shared-llm/this_repo"
+    _write(overlay / "layers/local.md", "Repository-specific reporting.\n")
+    _write(
+        overlay / "compose/agents/plan-watchdog.yaml",
+        "type: agent\nname: plan-watchdog\n"
+        "description: .shared-llm/public/layers/agents/common/plan-adversary.description.md\n"
+        "inputs:\n  - .shared-llm/public/layers/agents/common/plan-adversary.md\n"
+        "  - .shared-llm/this_repo/layers/local.md\n"
+        "output: .claude/agents/plan-watchdog.md\n",
+    )
+    local_agent = dest / ".claude/agents/plan-watchdog.md"
+    external = dest / ".shared-llm/this_repo/mine.md"
+    _write(external, "kit")
+    foreign = dest / ".claude/agents/team-pulse.md"
+    foreign.unlink()
+    foreign.symlink_to(external)
+
+    generated = m.generated_root()
+    roster = generated / "extensions/common/upagent/offerings.yaml"
+    _write(roster, "kit")
+    old_skill = generated / "skills/upagent-run"
+    old_agent = generated / "agents/intake-clerk.md"
+    _write(old_skill / "SKILL.md", "kit")
+    _write(old_agent, "kit")
+    previous = m.HomeManifest()
+    links = {
+        home / ".claude/skills/upagent-run": old_skill,
+        home / ".claude/agents/intake-clerk.md": old_agent,
+    }
+    for link, target in links.items():
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target)
+        previous.record_link(link, target)
+    previous._write(_quiet(m))
+
+    for _ in range(2):
+        m.cmd_update(argparse.Namespace(verbose=False))
+        for path in set(owned) - set(personal) - {replacement, local_agent, foreign}:
+            assert not path.exists(), path
+        assert "phase-leader body" in replacement.read_text()
+        assert "Repository-specific reporting." in local_agent.read_text()
+        assert (dest / ".claude/agents/plan-adversary.md").exists()
+        assert foreign.is_symlink() and external.read_text() == "kit"
+        assert not (home / ".pi/agent/skills/do-convert").is_symlink()
+        assert (home / ".pi/agent/skills/do-convert-pattern-20").resolve() == pi_output.parent
+        assert "do-convert-pattern-20 body" in pi_output.read_text()
+        for path in personal:
+            assert path.read_text() == "mine", path
+        for path in [*links, old_skill, old_agent, roster]:
+            assert not path.exists() and not path.is_symlink(), path
+
+
+@pytest.mark.parametrize("field", ["description", "inputs", "catalog", "resources"])
+def test_retired_public_layer_names_local_recipe_before_copy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], field: str
+) -> None:
+    m = _load()
+    _patch_home(m, tmp_path / "home")
+    dest = tmp_path / "repo"
+    m.save_config(_cfg(m, dest, ["cc"]))
+    _add_slash_skill(dest, "local", "common")
+    recipe = next(dest.rglob("local.yaml"))
+    data = yaml.safe_load(recipe.read_text())
+    ref = ".shared-llm/public/layers/slash-commands/common/common/upagent-pattern-10/"
+    ref += "resources" if field == "resources" else "command.md"
+    data[field] = [ref] if field == "inputs" else ref
+    recipe.write_text(yaml.safe_dump(data))
+    sentinel = dest / ref / "old" if field == "resources" else dest / ref
+    _write(sentinel, "previous")
+    with pytest.raises(SystemExit, match="preflight blocked"):
+        m.cmd_update(argparse.Namespace(verbose=False))
+    err = capsys.readouterr().err
+    assert str(recipe) in err and "retired public input" in err
+    assert sentinel.read_text() == "previous" and not m.DEFAULT_SOURCE.exists()
 
 
 # --- global home-skill routing ---------------------------------------------

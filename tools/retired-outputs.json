@@ -1,0 +1,293 @@
+{
+  "common": [
+    "extensions/common/herdr/herdr_transport.py",
+    "extensions/common/herdr/transport_state_default_test.py",
+    "extensions/common/runner/justfile",
+    "extensions/common/runner/run_lifecycle.py",
+    "extensions/common/runner/run_lifecycle_test.py",
+    "extensions/common/runner/tui_controller.py",
+    "extensions/common/runner/tui_controller_test.py",
+    "extensions/common/upagent/.gitignore",
+    "extensions/common/upagent/FUNDAMENTALS.md",
+    "extensions/common/upagent/README.md",
+    "extensions/common/upagent/VALIDATE.md",
+    "extensions/common/upagent/_headless_process.py",
+    "extensions/common/upagent/client.py",
+    "extensions/common/upagent/command_runtime.py",
+    "extensions/common/upagent/completion.py",
+    "extensions/common/upagent/completion_test.py",
+    "extensions/common/upagent/conftest.py",
+    "extensions/common/upagent/consult_answer_contract_test.py",
+    "extensions/common/upagent/contracts.py",
+    "extensions/common/upagent/contracts_consult.py",
+    "extensions/common/upagent/contracts_consult_test.py",
+    "extensions/common/upagent/contracts_sentinel.py",
+    "extensions/common/upagent/contracts_test.py",
+    "extensions/common/upagent/direct_controller.py",
+    "extensions/common/upagent/direct_controller_test.py",
+    "extensions/common/upagent/examples/plan.md",
+    "extensions/common/upagent/examples/route.yaml",
+    "extensions/common/upagent/flow1_cli_test.py",
+    "extensions/common/upagent/flow1_supervision.py",
+    "extensions/common/upagent/flow1_supervision_test.py",
+    "extensions/common/upagent/headless.py",
+    "extensions/common/upagent/headless_fixes_test.py",
+    "extensions/common/upagent/headless_test.py",
+    "extensions/common/upagent/hub_test.py",
+    "extensions/common/upagent/hub_transport.py",
+    "extensions/common/upagent/implementer_await.py",
+    "extensions/common/upagent/implementer_await_test.py",
+    "extensions/common/upagent/implementer_controller.py",
+    "extensions/common/upagent/implementer_controller_test.py",
+    "extensions/common/upagent/implementer_inbox_test.py",
+    "extensions/common/upagent/justfile",
+    "extensions/common/upagent/lifecycle.py",
+    "extensions/common/upagent/lifecycle_test.py",
+    "extensions/common/upagent/llm_management.py",
+    "extensions/common/upagent/llm_management_test.py",
+    "extensions/common/upagent/mechanical_gates_test.py",
+    "extensions/common/upagent/nudge_authority.py",
+    "extensions/common/upagent/nudge_authority_test.py",
+    "extensions/common/upagent/offerings-management.yaml",
+    "extensions/common/upagent/offerings.d/claudex.yaml",
+    "extensions/common/upagent/offerings.d/standard.yaml",
+    "extensions/common/upagent/offerings.py",
+    "extensions/common/upagent/offerings.yaml",
+    "extensions/common/upagent/offerings_test.py",
+    "extensions/common/upagent/phase_await.py",
+    "extensions/common/upagent/phase_await_test.py",
+    "extensions/common/upagent/phase_controller.py",
+    "extensions/common/upagent/phase_controller_test.py",
+    "extensions/common/upagent/pipelines.py",
+    "extensions/common/upagent/pipelines.yaml",
+    "extensions/common/upagent/pipelines_test.py",
+    "extensions/common/upagent/process_identity.py",
+    "extensions/common/upagent/public_api.py",
+    "extensions/common/upagent/public_api_test.py",
+    "extensions/common/upagent/public_contract.py",
+    "extensions/common/upagent/recruiter.py",
+    "extensions/common/upagent/recruiter_state_default_test.py",
+    "extensions/common/upagent/recruiter_test.py",
+    "extensions/common/upagent/run_watch.py",
+    "extensions/common/upagent/run_watch_test.py",
+    "extensions/common/upagent/salvage_test.py",
+    "extensions/common/upagent/sentinel_test.py",
+    "extensions/common/upagent/smoke_test.sh",
+    "extensions/common/upagent/specialist_lifecycle.py",
+    "extensions/common/upagent/specialist_lifecycle_test.py",
+    "extensions/common/upagent/specialist_requests.py",
+    "extensions/common/upagent/specialist_requests_test.py",
+    "extensions/common/upagent/specialist_roster_contract_test.py",
+    "extensions/common/upagent/specialists.yaml",
+    "extensions/common/upagent/specialists.yml.sample",
+    "extensions/common/upagent/staffing-guide.yaml",
+    "extensions/common/upagent/stall_nudge.py",
+    "extensions/common/upagent/stall_nudge_test.py",
+    "extensions/common/upagent/upagent.yaml",
+    "extensions/common/upagent/upagent.yaml.example",
+    "extensions/common/upagent/worker_lifecycle_test.py",
+    "layers/agents/common/adversarial-evaluator.description.md",
+    "layers/agents/common/adversarial-evaluator.md",
+    "layers/agents/common/intake-clerk.description.md",
+    "layers/agents/common/intake-clerk.md",
+    "layers/agents/common/model-picker.description.md",
+    "layers/agents/common/model-picker.md",
+    "layers/agents/common/phase-evaluator.description.md",
+    "layers/agents/common/phase-evaluator.md",
+    "layers/agents/common/plan-watchdog.description.md",
+    "layers/agents/common/plan-watchdog.md",
+    "layers/agents/common/team-pulse.description.md",
+    "layers/agents/common/team-pulse.md",
+    "layers/agents/common/upagent-account-manager.description.md",
+    "layers/agents/common/upagent-account-manager.md",
+    "layers/agents/common/upagent-checker.description.md",
+    "layers/agents/common/upagent-checker.md",
+    "layers/agents/common/upagent-rescuer.description.md",
+    "layers/agents/common/upagent-rescuer.md",
+    "layers/agents/common/upagent-sentinel.description.md",
+    "layers/agents/common/upagent-sentinel.md",
+    "layers/slash-commands/common/claude/cc-convert-pattern-10/command.md",
+    "layers/slash-commands/common/claude/cc-convert-pattern-10/description.md",
+    "layers/slash-commands/common/claude/cc-convert-pattern-20/command.md",
+    "layers/slash-commands/common/claude/cc-convert-pattern-20/description.md",
+    "layers/slash-commands/common/claude/cc-convert/command.md",
+    "layers/slash-commands/common/claude/cc-convert/description.md",
+    "layers/slash-commands/common/claude/hil/command.md",
+    "layers/slash-commands/common/claude/hil/description.md",
+    "layers/slash-commands/common/common/convert-pattern-core.md",
+    "layers/slash-commands/common/common/do-convert-pattern-10/command.md",
+    "layers/slash-commands/common/common/do-convert-pattern-10/description.md",
+    "layers/slash-commands/common/common/do-convert-pattern-20/command.md",
+    "layers/slash-commands/common/common/do-convert-pattern-20/description.md",
+    "layers/slash-commands/common/common/do-convert/command.md",
+    "layers/slash-commands/common/common/do-convert/description.md",
+    "layers/slash-commands/common/common/meta-runner-handoff-protocol.md",
+    "layers/slash-commands/common/common/meta-runner-phase-protocol.md",
+    "layers/slash-commands/common/common/phase-leader/command.md",
+    "layers/slash-commands/common/common/phase-leader/description.md",
+    "layers/slash-commands/common/common/plan-conversion-contract.md",
+    "layers/slash-commands/common/common/plan-implementer/command.md",
+    "layers/slash-commands/common/common/plan-implementer/description.md",
+    "layers/slash-commands/common/common/plan-implementer/hire.md",
+    "layers/slash-commands/common/common/tui-control/command.md",
+    "layers/slash-commands/common/common/tui-control/description.md",
+    "layers/slash-commands/common/common/upagent-cancel/command.md",
+    "layers/slash-commands/common/common/upagent-cancel/description.md",
+    "layers/slash-commands/common/common/upagent-cleanup/command.md",
+    "layers/slash-commands/common/common/upagent-cleanup/description.md",
+    "layers/slash-commands/common/common/upagent-get/command.md",
+    "layers/slash-commands/common/common/upagent-get/description.md",
+    "layers/slash-commands/common/common/upagent-ls/command.md",
+    "layers/slash-commands/common/common/upagent-ls/description.md",
+    "layers/slash-commands/common/common/upagent-offering/command.md",
+    "layers/slash-commands/common/common/upagent-offering/description.md",
+    "layers/slash-commands/common/common/upagent-pattern-10/command.md",
+    "layers/slash-commands/common/common/upagent-pattern-10/description.md",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/controller-requirements.md",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/delegated-implementer.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/finalize-adversarial-Astra.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/finalize-adversarial-Fable.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/finalize-adversarial-Sol.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-high-Astra.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-high-Fable.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-high-Luna.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-high-Opus.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-high-Sol.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-low-Luna.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-low.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-medium-Luna.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/phase-medium-sonnet.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/validate-Luna.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/validate-Opus.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-10/resources/workflows/validate-Sonnet.yaml",
+    "layers/slash-commands/common/common/upagent-pattern-20/command.md",
+    "layers/slash-commands/common/common/upagent-pattern-20/description.md",
+    "layers/slash-commands/common/common/upagent-pipeline/command.md",
+    "layers/slash-commands/common/common/upagent-pipeline/description.md",
+    "layers/slash-commands/common/common/upagent-run/command.md",
+    "layers/slash-commands/common/common/upagent-run/description.md",
+    "llm/pi/common/meta-plan/fixtures/canonical-plan.md",
+    "llm/pi/common/meta-plan/fixtures/invalid-plan-with-routing.md",
+    "llm/pi/common/meta-plan/fixtures/loose-plan.md",
+    "llm/pi/common/meta-plan/fixtures/route.yaml",
+    "llm/pi/common/meta-plan/meta-plan-format.md",
+    "llm/pi/common/meta-plan/meta-plan-schema.test.ts",
+    "llm/pi/common/meta-plan/meta-plan-schema.ts",
+    "llm/pi/common/meta-plan/route-defaults.yaml",
+    "llm/pi/common/meta-plan/scope-leash.md"
+  ],
+  "outputs": {
+    ".claude/agents/adversarial-evaluator.md": [
+      "a491efcf3a4a7a178297e123fcc2331a20bf2596183758b3263c628948e4ea54",
+      "6196150f0b926491fc252d8a61fc2b8a93081d76ae28682d758a10eec77f8277"
+    ],
+    ".claude/agents/intake-clerk.md": [
+      "43b3d579a24e5b9fcd1ebb17b00fbb7fb61d39a77c745a978bdb10cf8dcd162f"
+    ],
+    ".claude/agents/model-picker.md": [
+      "a58ebee4bdc2f64ab22028d25ce655db3cf9c85c27f5c62955c1e35e10872aff"
+    ],
+    ".claude/agents/phase-evaluator.md": [
+      "d54134949cac9428cc1e086a50e015afd6685c109b1932097fa997aa8e1fab52",
+      "5cd29bbe0591b2419a9f4dfbfd6f83cc75e2c910f09ab54fe16f14a6700845d2"
+    ],
+    ".claude/agents/plan-watchdog.md": [
+      "1301064d5d1457269d84c13f9facbb7ecbb70f928df814e0954125c44cbc94af",
+      "446ce7ce0da93a07771afdfae674d875f0eb8142fd36d00f3f4559f4ba23d018"
+    ],
+    ".claude/agents/team-pulse.md": [
+      "970489955ad6003bd87d8bb42e275c5dbb3ec65415753c7fe45c46b2a389feb0",
+      "012da7aad88391ff71a62d1b9743a517918ac7653da23577b53d5a90d13279f2"
+    ],
+    ".claude/agents/upagent-account-manager.md": [
+      "c57d2bd5b412646f5aac71d71274ed5dc72105ff30d7794d5b8cf7a4ca1a9e36"
+    ],
+    ".claude/agents/upagent-checker.md": [
+      "f40e0cfa1a2f7f2bc55624d0d053aeba94ffbb0991e938b6b255f2912d229a2b",
+      "c93a5ab8d180f703402b382f549a606a9b848993334ff00acfa3ace9bfc14e9c"
+    ],
+    ".claude/agents/upagent-rescuer.md": [
+      "7b5e9610018d8793074ef315730b94e630771d969b4fcf1cfc4951c2ff9bd81e"
+    ],
+    ".claude/agents/upagent-sentinel.md": [
+      "f09d4331bb9b2d1c0a78b91de020f9bb4b9ac2f208befa2318d92f097734a8e3",
+      "e16c6c90051c7133a8defa3d6addeb386c7c37679deaf39de21132e95fe37879"
+    ],
+    ".claude/skills/cc-convert-pattern-10/SKILL.md": [
+      "ba26a3b3f45e8fa5f5c9f9fc50db84dca00e63741da9e81a6f874d2ab9d1a03c"
+    ],
+    ".claude/skills/cc-convert-pattern-20/SKILL.md": [
+      "1805c9ef27d43ed6516564ee7343d0aa5a8b50ed862c420bced2330e61f4d2d0"
+    ],
+    ".claude/skills/cc-convert/SKILL.md": [
+      "ee2e38c8e4d71d1230e1782638981b70c4cc6fb0fc20fd357c84d6c37ee2a781"
+    ],
+    ".claude/skills/do-convert-pattern-10/SKILL.md": [
+      "914365321af7424212706010f2417a8ec5ec53f95715b3eaf02b67dc80d4fab8"
+    ],
+    ".claude/skills/do-convert-pattern-20/SKILL.md": [
+      "20cd3bdc9679012747b3fdda90b56856698a2ad85726e20512565a487f598ea3"
+    ],
+    ".claude/skills/do-convert/SKILL.md": [
+      "dab9084aaa7b2cd1a9ea29f74b426048fbe6dab73dc388766b780ced560f513f"
+    ],
+    ".claude/skills/hil/SKILL.md": [
+      "a37f60c0835c862e1f0eefb88aad4d7715fc6fe735753fbe49e8cc6b2ca85a20"
+    ],
+    ".claude/skills/phase-leader/SKILL.md": [
+      "a0d3c5f75232904c988091fc37ce6f5d7c8b1f96cf50d4771c928217a1a0069e"
+    ],
+    ".claude/skills/plan-implementer/SKILL.md": [
+      "aa8bb5548c25c843ac58bcc2af4a789771f7d51ea8404dce3da69bfceebaa835"
+    ],
+    ".claude/skills/tui-control/SKILL.md": [
+      "8ec7b7192d4b7b1ae49d6964aa7eb419b401ba3066325a9618571bd4eea9e3db"
+    ],
+    ".claude/skills/upagent-cancel/SKILL.md": [
+      "e4a1fbf9c23c805ecbca731cebe09eb6cde6e1cb96211a6fc60a1a1b2f017567"
+    ],
+    ".claude/skills/upagent-cleanup/SKILL.md": [
+      "430a3fd77f4aef0ae16ba21ff5ab9dadf39f315c02832f9e6794c92671324784"
+    ],
+    ".claude/skills/upagent-get/SKILL.md": [
+      "666ed144d0ef073774a49d64948a0c60a22e4a8e03211e5748607c7416cfdb69"
+    ],
+    ".claude/skills/upagent-ls/SKILL.md": [
+      "b6f2a160dec87bfe8e159214b450c4b1217f20d1e312ba09d3d088083e77368c"
+    ],
+    ".claude/skills/upagent-offering/SKILL.md": [
+      "85c204b1c7ac7ae366183d2079e86d19cad6d57337b369ba5dd89ba99ab54d9f"
+    ],
+    ".claude/skills/upagent-pattern-10/SKILL.md": [
+      "a991ed1d04c9b1306a83ac7a6e405d3e5f915254295602b20bad6f697734279a"
+    ],
+    ".claude/skills/upagent-pattern-20/SKILL.md": [
+      "b6d030e879618780b55f6783a35b19899d2609f834960b06dcff66b248608787"
+    ],
+    ".claude/skills/upagent-pipeline/SKILL.md": [
+      "4a02893b6f9b6a437fb1691dcfb1139999816ae7490edec8dc770ffcbb395fd4"
+    ],
+    ".claude/skills/upagent-run/SKILL.md": [
+      "2dc8f31b595a156adbf0af2493151bba26b8cdbfe4c89792600ba88c54840852"
+    ]
+  },
+  "workflows": {
+    "controller-requirements.md": "7c57432b93d874e011daec3f2b0d2ed40ebec27eaf2796d79e1703079f72359a",
+    "delegated-implementer.yaml": "93b928d6e6958cc1f17658023373f71e5aac08d11557c4b12dd48a2f80567871",
+    "finalize-adversarial-Astra.yaml": "2e583946049cea0fa3d32da460f17c9668ca4f5399ca030ade03e77a24df3d07",
+    "finalize-adversarial-Fable.yaml": "3445f05283ecb9fff2bae2e2c83bee7883d63a72864b1ddbbea266f097627e54",
+    "finalize-adversarial-Sol.yaml": "553e26f4b0d402ebf695251462842d0f1ed5e82bbbb45edec12bf224b1784d49",
+    "phase-high-Astra.yaml": "14eb28a0870e0e8c060a397f218177bd6ed6f0a97bcf8ba6e22bf8eebedb4f80",
+    "phase-high-Fable.yaml": "aeef188abccce518fdb699a48f53b3bf069ac85eb74872abf919e54830ecafa4",
+    "phase-high-Luna.yaml": "c84e3a72ef54134e681cec54abc7e383b468a3fc6e829f0122c2977c42d41ddf",
+    "phase-high-Opus.yaml": "c7c3d5e06bb47a49ffe98e6f399a92017421753a03f0ed218219d0fa3df11f28",
+    "phase-high-Sol.yaml": "d7e9dfad4254652e4178cf816d363d5b00f5d9820d90c74c5fc420b718174643",
+    "phase-low-Luna.yaml": "7d63922f571c5659ede02ab03e773a0b3730fdd9379e5d607854f7f0aad9dd7a",
+    "phase-low.yaml": "f69c956452ea3575630b1fcd616ec4f27b4cf520dc61412ae59a3e2c813ce3f4",
+    "phase-medium-Luna.yaml": "57bc9688f48426365f50a4d114e8c9a615e45acb5b4a5b67899d277a28eadd1b",
+    "phase-medium-sonnet.yaml": "7866d63ab47ba8874a39c10412ed838c26fcc608b954042c87e9f5c9ba7ebc1a",
+    "validate-Luna.yaml": "d8362c2f9d71d08a57d61eef44633e8b809037882c39e6176d29a6d0661ed6d6",
+    "validate-Opus.yaml": "9540e02668a656f517e4b768b853984b1299952a68f88079d1d3c911eb398442",
+    "validate-Sonnet.yaml": "b07a63e91c8aa6b4a937eddd02314ff4d5a001cba730a337066be3e84d694c64"
+  }
+}

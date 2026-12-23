@@ -460,6 +460,7 @@ class Composer:
         # {{TOKEN}} placeholders. Empty for the low-level compose CLI and the
         # kit's own self-compose (whose layers carry no placeholders).
         self.placeholders = placeholders or {}
+        self.declared_outputs: set[Path] = set()
         self.skill_handler = ClaudeSkill()
         self.agent_handler = ClaudeAgent()
         self.claude_md_handler = ClaudeMd()
@@ -552,6 +553,7 @@ class Composer:
     def compose_one(self, yaml_path: Path) -> None:
         """Process a single compose YAML."""
         data = load_compose_yaml(yaml_path)
+        self.declared_outputs.add(self.resolve_output(data["output"]))
         compose_type = self._resolve_type(data)
 
         # Structured/verbatim types bypass the markdown concatenation flow.
@@ -663,6 +665,7 @@ class Composer:
             if not skill_dir.is_dir() or skill_dir.name.startswith("."):
                 continue
             dest = self.output / ".claude" / "skills" / skill_dir.name
+            self.declared_outputs.add(dest / "SKILL.md")
             print(f"  standalone-skill: {skill_dir.name} -> {dest}")
             if dest.exists():
                 shutil.rmtree(dest)
@@ -1323,7 +1326,15 @@ COMMON_ROOTS = (
 # collect local build artifacts, and the hub may hold additive layers). Copy
 # deletes exactly these from the hub and from every destination's public/, so a
 # file the kit retired is not copied back.
+#
+# Snapshot at 3a748d5. Destination outputs have no manifest: require an exact
+# SHA-256 match to the composed or tracked file (some personas differed).
+RETIRED = json.loads((ENGINE_ROOT / "tools/retired-outputs.json").read_text())
+RETIRED_SKILLS = {
+    Path(rel).parent.name for rel in RETIRED["outputs"] if rel.endswith("/SKILL.md")
+}
 RETIRED_COMMON_RELS = (
+    *RETIRED["common"],
     "layers/llm/common/common/ascii-communication.md",
     "layers/llm/common/common/plain-english.md",
     "layers/llm/common/common/unslop.md",
@@ -1730,7 +1741,7 @@ def _iter_common_rels(shared: Path, exclude_rels: frozenset[str] = frozenset()):
             rel = p.relative_to(shared)
             if "this_repo" in rel.parts or _is_artifact_rel(rel):
                 continue
-            if str(rel) in exclude_rels:
+            if str(rel) in exclude_rels or str(rel) in RETIRED_COMMON_RELS:
                 continue
             yield rel
 
@@ -1807,12 +1818,17 @@ def _prune_hub_slash_command_layers(kit_shared: Path, hub: Path, log: RunLog) ->
     return removed
 
 
+def _regular_kit_file(path: Path) -> bool:
+    """Never retire a symlink or follow one into an unowned tree."""
+    return path.is_file() and path.resolve() == path.absolute()
+
+
 def _remove_retired_common_files(root: Path, log: RunLog) -> int:
     """Delete the files named in RETIRED_COMMON_RELS from one hub or public/ tree."""
     removed = 0
     for rel in RETIRED_COMMON_RELS:
         path = root / rel
-        if path.is_file():
+        if _regular_kit_file(path):
             path.unlink()
             removed += 1
             log(f"    - removed retired kit file: {path}")
@@ -2026,16 +2042,23 @@ PI_ONLY_SKILLS_DIR = ".pi-skills"
 
 
 def _declared_skill_names(dest: Path, prefix: str) -> set[str]:
-    """Return composer-managed slash-command skill names with ``prefix``."""
+    """Return recipe and standalone skill names with ``prefix``."""
     names: set[str] = set()
     shared = dest / ".shared-llm"
+    standalone = shared / THIS_REPO_DIR / "skills"
+    if standalone.is_dir():
+        names.update(
+            d.name
+            for d in standalone.iterdir()
+            if d.name.startswith(prefix) and (d / "SKILL.md").is_file()
+        )
     for compose_root in (
         shared / PUBLIC_DIR / "compose",
         shared / THIS_REPO_DIR / "compose",
     ):
         if not compose_root.is_dir():
             continue
-        for recipe in compose_root.rglob("*.yaml"):
+        for recipe in (*compose_root.rglob("*.yaml"), *compose_root.rglob("*.yml")):
             try:
                 data = yaml.safe_load(recipe.read_text())
             except yaml.YAMLError:
@@ -2045,6 +2068,48 @@ def _declared_skill_names(dest: Path, prefix: str) -> set[str]:
                 if isinstance(name, str) and name.startswith(prefix):
                     names.add(name)
     return names
+
+
+def _prune_retired_outputs(dest: Path, declared: set[Path], log: RunLog) -> None:
+    """Local recipes and standalone skills win. Never sweep a skill directory."""
+
+    def remove(path: Path, hashes: list[str]) -> bool:
+        if path in declared or not _regular_kit_file(path):
+            return False
+        if hashlib.sha256(path.read_bytes()).hexdigest() not in hashes:
+            log.always(f"  kept modified or handwritten file: {path}")
+            return False
+        path.unlink()
+        log(f"    - removed retired output: {path}")
+        return True
+
+    for rel, hashes in RETIRED["outputs"].items():
+        path = dest / rel
+        if path in declared:
+            continue
+        if path.name != "SKILL.md":
+            remove(path, hashes)
+            continue
+        skill = path.parent
+        if skill.name.startswith("do-"):
+            # An interrupted compose can leave the pre-routing copy too.
+            routed = dest / PI_ONLY_SKILLS_DIR / skill.name
+            if remove(routed / "SKILL.md", hashes) and not any(routed.iterdir()):
+                routed.rmdir()
+        if not remove(path, hashes):
+            continue
+        if skill.name in ("upagent-pattern-10", "upagent-pattern-20"):
+            workflows = skill / "workflows"
+            for name, digest in RETIRED["workflows"].items():
+                remove(workflows / name, [digest])
+            if (
+                workflows.is_dir()
+                and not workflows.is_symlink()
+                and not any(workflows.iterdir())
+            ):
+                workflows.rmdir()
+        if not any(skill.iterdir()):
+            skill.rmdir()
 
 
 def _prune_removed_cc_skills(dest: Path, log: RunLog) -> int:
@@ -2058,6 +2123,7 @@ def _prune_removed_cc_skills(dest: Path, log: RunLog) -> int:
         if (
             stale.is_dir()
             and stale.name.startswith("cc-")
+            and stale.name not in RETIRED_SKILLS
             and stale.name not in declared
         ):
             shutil.rmtree(stale)
@@ -2112,6 +2178,8 @@ def _route_do_skills(dest: Path, log: RunLog) -> int:
     for d in sorted(claude_skills.iterdir()):
         if not d.is_dir() or not d.name.startswith("do-"):
             continue
+        if d.name in RETIRED_SKILLS and d.name not in declared:
+            continue
         target = pi_src / d.name
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
@@ -2127,6 +2195,7 @@ def _route_do_skills(dest: Path, log: RunLog) -> int:
             if (
                 stale.is_dir()
                 and stale.name.startswith("do-")
+                and stale.name not in RETIRED_SKILLS
                 and stale.name not in declared
             ):
                 shutil.rmtree(stale)
@@ -2163,6 +2232,7 @@ def _compose_destination(
             elif path.is_file():
                 composer.compose_one(path)
     composer.copy_standalone_skills(shared / THIS_REPO_DIR / "skills")
+    _prune_retired_outputs(dest, composer.declared_outputs, log)
     pruned_cc = _prune_removed_cc_skills(dest, log)
     pruned_legacy = _prune_removed_legacy_runner_skills(dest, log)
     moved = _route_do_skills(dest, log)
@@ -2219,7 +2289,14 @@ def _common_pi_skills(dest: Path) -> dict[str, Path]:
     # do-* — Pi-only, routed out of .claude/skills into .pi-skills.
     pi_src = dest / PI_ONLY_SKILLS_DIR
     if pi_src.is_dir():
+        declared = None
         for d in sorted(pi_src.iterdir()):
+            # A preserved handwritten file or sibling is not a public command.
+            if d.name in RETIRED_SKILLS:
+                if declared is None:
+                    declared = _declared_skill_names(dest, "do-")
+                if d.name not in declared:
+                    continue
             if d.is_dir() and not d.name.startswith("."):
                 out[d.name.replace(":", "-")] = d
     # Common skills and Pi-scoped helpers stay in .claude/skills — never cc-*,
@@ -3501,6 +3578,29 @@ def _recipe_description_item(
             str(exc) or "invalid recipe",
             destination_index,
         )
+    if owner == "destination":
+        # Check bodies and resources too, before copy removes their public layers.
+        public = repo_root / ".shared-llm" / PUBLIC_DIR
+        refs = [*data["inputs"], *(data.get(key) for key in RECIPE_PATH_FIELDS)]
+        for ref in refs:
+            if not isinstance(ref, str):
+                continue
+            path = Path(os.path.normpath(repo_root / ref))
+            if not path.is_relative_to(public):
+                continue
+            rel = str(path.relative_to(public))
+            if rel in RETIRED_COMMON_RELS or (
+                ref == data.get("resources")
+                and any(old.startswith(rel + "/") for old in RETIRED_COMMON_RELS)
+            ):
+                return None, DescriptionError(
+                    owner,
+                    "retired-input",
+                    recipe.stem,
+                    recipe,
+                    f"replace retired public input {rel} or remove this recipe",
+                    destination_index,
+                )
     compose_type = data.get("type") or ("agent" if "model" in data else "skill")
     if compose_type in PLAIN_TYPES or compose_type in STRUCTURED_TYPES:
         return None, None
@@ -3858,6 +3958,10 @@ def enforce_description_preflight(
     cfg: dict, *, enforce_destinations: bool = False
 ) -> None:
     items, errors = build_description_corpus(cfg)
+    # Name offending recipes on update, not in the shareable audit.
+    for error in errors:
+        if error.kind == "retired-input":
+            print(f"error: {error.source}: {error.message}", file=sys.stderr)
     if not print_description_report(
         items, errors, enforce_destinations=enforce_destinations
     ):
@@ -4489,6 +4593,9 @@ def cmd_update(args: argparse.Namespace) -> None:
         do_copy(cfg, log)
         log.always("=== compose ===")
         do_compose(cfg, log)
+    else:
+        # A machine can retain a source mirror after its last repo is removed.
+        _remove_retired_common_files(Path(cfg["source"]).expanduser(), log)
     # One lock spans BOTH home-link steps. The destination link step and the
     # global flow reconcile the same home skill dirs and hand ownership of a name
     # back and forth, so splitting them across two locks would let a concurrent
