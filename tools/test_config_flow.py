@@ -17,9 +17,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib.util
+import io
 import json
 import re
+import shutil
+import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -436,7 +440,7 @@ def test_compose_reads_destination_shared_llm_and_merges_overlay(
     assert out.index("COMMON practices body.") < out.index("THIS_REPO overlay body.")
 
 
-def test_compose_prunes_retired_meta_planner_skill(tmp_path: Path) -> None:
+def test_compose_keeps_modified_meta_planner_skill(tmp_path: Path) -> None:
     m = _load()
     _patch_home(m, tmp_path / "home")
     dest = tmp_path / "dest"
@@ -447,7 +451,7 @@ def test_compose_prunes_retired_meta_planner_skill(tmp_path: Path) -> None:
 
     m.do_compose(_cfg(m, dest, ["cc", "pi"]), _quiet(m))
 
-    assert not stale.parent.exists()
+    assert stale.read_text().endswith("old wrapper\n")
 
 
 def test_compose_prunes_removed_legacy_runner_skill(tmp_path: Path) -> None:
@@ -691,6 +695,123 @@ def test_update_is_idempotent(tmp_path: Path, monkeypatch) -> None:
     assert c["create"] == 0 and c["repoint"] == 0 and c["prune"] == 0
 
 
+PATTERN_ZERO_SHA256 = "2b460c00db8ff26a67bd83c99e42581e524607dcb6281d4478c7741690923a3d"
+
+
+def _historical_public(tmp_path: Path, revision: str) -> Path:
+    """Read pinned recipe data only; never run code from the historical checkout."""
+    git = ["git", "-C", str(TOOLS.parent)]
+    if subprocess.run(
+        [*git, "cat-file", "-e", revision], capture_output=True
+    ).returncode:
+        pytest.skip(
+            f"historical fixture {revision} unavailable in shallow/archive checkout"
+        )
+    data = subprocess.check_output(
+        [
+            *git,
+            "archive",
+            "--format=zip",
+            revision,
+            ".shared-llm/public/compose",
+            ".shared-llm/public/layers",
+        ]
+    )
+    root = tmp_path / revision
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        archive.extractall(root)
+    return root
+
+
+def test_update_retires_original_pattern_zero(tmp_path: Path) -> None:
+    m = _load()
+    _patch_home(m, tmp_path / "home")
+    old = _historical_public(tmp_path, "903f01f86490d1a2392c125934e7e108f0103352")
+    dest = tmp_path / "dest"
+    composer = m.Composer(old, output_base=dest)
+    recipes = old / ".shared-llm/public/compose/slash-commands/common/common"
+    for name in ("upagent-pattern-0", "do-convert-pattern-0"):
+        composer.compose_one(recipes / f"{name}.yaml")
+    skill = dest / ".claude/skills/upagent-pattern-0"
+    converter = dest / ".claude/skills/do-convert-pattern-0"
+    assert (
+        hashlib.sha256((skill / "SKILL.md").read_bytes()).hexdigest()
+        == PATTERN_ZERO_SHA256
+    )
+    assert len(list((skill / "workflows").iterdir())) == 11
+    edited = tmp_path / "edited"
+    local = tmp_path / "local"
+    changed = tmp_path / "changed"
+    cfg = _cfg(m, dest, ["cc", "pi"])
+    for repo in (edited, local, changed):
+        shutil.copytree(dest, repo)
+        cfg["destinations"].append({"path": str(repo), "harnesses": ["cc", "pi"]})
+    _add_slash_skill(local, skill.name, "common")
+    workflow = edited / skill.relative_to(dest) / "workflows/validate.md"
+    workflow.write_text("mine\n")
+    modified_converter = edited / converter.relative_to(dest) / "SKILL.md"
+    modified_converter.write_text("mine\n")
+    modified_skill = changed / skill.relative_to(dest) / "SKILL.md"
+    modified_skill.write_text(modified_skill.read_text() + "local edits\n")
+    # A routed Pi copy and a pre-routing copy can coexist after interruption.
+    shutil.copytree(converter, dest / ".pi-skills" / converter.name)
+    m.save_config(cfg)
+    for _ in range(2):
+        m.cmd_update(argparse.Namespace(verbose=False))
+        assert not skill.exists()
+        assert not converter.exists()
+        assert not (dest / ".pi-skills" / converter.name).exists()
+        assert modified_skill.read_text().endswith("local edits\n")
+        assert len(list((modified_skill.parent / "workflows").iterdir())) == 11
+        assert workflow.read_text() == modified_converter.read_text() == "mine\n"
+        assert list(workflow.parent.iterdir()) == [workflow]
+        replacement = local / skill.relative_to(dest)
+        assert "upagent-pattern-0 body" in (replacement / "SKILL.md").read_text()
+        assert len(list((replacement / "workflows").iterdir())) == 11
+
+
+def test_update_retires_pre_manifest_runner_copies(tmp_path: Path) -> None:
+    m = _load()
+    home, dest = tmp_path / "home", tmp_path / "repo"
+    _patch_home(m, home)
+    cfg = _cfg(m, dest, ["cc", "pi", "codex"])
+    cfg["global"] = ["cc", "pi", "codex"]
+    old = _historical_public(tmp_path, "0bc370e5fa822218eb635bb8d30a0b575a7690c4")
+    composer = m.Composer(old, output_base=dest)
+    recipes = old / ".shared-llm/public/compose"
+    for name in ("phase-watchdog", "plan-lifecycle-watchdog"):
+        composer.compose_one(recipes / f"agents/{name}.yaml")
+    composer.compose_one(recipes / "slash-commands/common/common/herdr-run.yaml")
+    agents = dest / ".claude/agents"
+    skill = dest / ".claude/skills/herdr-run"
+    for base in (".claude/agents", ".pi/agents"):
+        shutil.copytree(agents, home / base)
+    for base in (".claude/skills", ".agents/skills", ".pi/agent/skills"):
+        shutil.copytree(skill, home / base / skill.name)
+    _write(home / ".claude/skills/herdr-run/mine.txt", "keep")
+    modified = home / ".pi/agents/phase-watchdog.md"
+    modified.write_text(modified.read_text() + "local edits\n")
+    # A legacy real home copy must not block a new destination link for a run.
+    other = tmp_path / "other"
+    _add_slash_skill(other, "herdr-run", "common")
+    cfg["destinations"].append({"path": str(other), "harnesses": ["pi"]})
+    m.save_config(cfg)
+    for _ in range(2):
+        m.cmd_update(argparse.Namespace(verbose=False))
+        assert not skill.exists()
+        for name in ("phase-watchdog.md", "plan-lifecycle-watchdog.md"):
+            assert not (agents / name).exists()
+            assert not (home / ".claude/agents" / name).exists()
+        assert not (home / ".pi/agents/plan-lifecycle-watchdog.md").exists()
+        assert modified.read_text().endswith("local edits\n")
+        assert not (home / ".claude/skills/herdr-run/SKILL.md").exists()
+        assert (home / ".claude/skills/herdr-run/mine.txt").read_text() == "keep"
+        assert not (home / ".agents/skills/herdr-run").exists()
+        assert (
+            home / ".pi/agent/skills/herdr-run"
+        ).resolve() == other / ".claude/skills/herdr-run"
+
+
 def test_update_retires_only_owned_outputs(tmp_path: Path) -> None:
     m = _load()
     home, dest = tmp_path / "home", tmp_path / "repo"
@@ -711,13 +832,18 @@ def test_update_retires_only_owned_outputs(tmp_path: Path) -> None:
         output = dest / rel.replace(".claude/skills/do-", ".pi-skills/do-")
         _write(output, "kit")
         owned.append(output)
-    assert len(owned) == 29
+    assert len(owned) == 51  # 29 at retirement plus 22 earlier outputs.
+    # Also pin the original digest in archive checkouts without the Git fixture.
+    assert (
+        PATTERN_ZERO_SHA256
+        in m.RETIRED["outputs"][".claude/skills/upagent-pattern-0/SKILL.md"]
+    )
     interrupted = dest / ".claude/skills/do-convert-pattern-10/SKILL.md"
     _write(interrupted, "kit")
     owned.append(interrupted)
     workflows = dest / ".claude/skills/upagent-pattern-10/workflows"
-    for name in m.RETIRED["workflows"]:
-        m.RETIRED["workflows"][name] = digest
+    for name, hashes in m.RETIRED["workflows"].items():
+        hashes.append(digest)
         _write(workflows / name, "kit")
         owned.append(workflows / name)
     personal = [

@@ -1333,6 +1333,13 @@ RETIRED = json.loads((ENGINE_ROOT / "tools/retired-outputs.json").read_text())
 RETIRED_SKILLS = {
     Path(rel).parent.name for rel in RETIRED["outputs"] if rel.endswith("/SKILL.md")
 }
+# Patterns 10 and 20 shipped the same bundle. Pattern 0 used separate Markdown
+# workflows. Never use one skill's resource fingerprints to clean another.
+RETIRED_WORKFLOWS = {
+    "upagent-pattern-0": RETIRED["pattern_0_workflows"],
+    "upagent-pattern-10": RETIRED["workflows"],
+    "upagent-pattern-20": RETIRED["workflows"],
+}
 RETIRED_COMMON_RELS = (
     *RETIRED["common"],
     "extensions/common/herdr/LAB095.md",
@@ -2073,18 +2080,40 @@ def _declared_skill_names(dest: Path, prefix: str) -> set[str]:
     return names
 
 
+def _remove_retired_file(path: Path, hashes: list[str], log: RunLog) -> bool:
+    if not _regular_kit_file(path):
+        return False
+    if hashlib.sha256(path.read_bytes()).hexdigest() not in hashes:
+        log.always(f"  kept modified or handwritten file: {path}")
+        return False
+    path.unlink()
+    log(f"    - removed retired output: {path}")
+    return True
+
+
+def _prune_retired_home_copies(log: RunLog) -> None:
+    """Before 39d8aba the global installer copied files, without a manifest.
+
+    Only check the names and harness directories that installer actually used.
+    Later deployments are links and remain the manifest's responsibility.
+    """
+    for base, names in RETIRED["legacy_home"].items():
+        kind = Path(base).name  # skills or agents, both staged under .claude/
+        for name in names:
+            file = f"{name}/SKILL.md" if kind == "skills" else name
+            hashes = RETIRED["outputs"][f".claude/{kind}/{file}"]
+            path = HOME / base / file
+            if not _remove_retired_file(path, hashes, log):
+                continue
+            if kind == "skills" and not any(path.parent.iterdir()):
+                path.parent.rmdir()
+
+
 def _prune_retired_outputs(dest: Path, declared: set[Path], log: RunLog) -> None:
     """Local recipes and standalone skills win. Never sweep a skill directory."""
 
     def remove(path: Path, hashes: list[str]) -> bool:
-        if path in declared or not _regular_kit_file(path):
-            return False
-        if hashlib.sha256(path.read_bytes()).hexdigest() not in hashes:
-            log.always(f"  kept modified or handwritten file: {path}")
-            return False
-        path.unlink()
-        log(f"    - removed retired output: {path}")
-        return True
+        return path not in declared and _remove_retired_file(path, hashes, log)
 
     for rel, hashes in RETIRED["outputs"].items():
         path = dest / rel
@@ -2101,10 +2130,10 @@ def _prune_retired_outputs(dest: Path, declared: set[Path], log: RunLog) -> None
                 routed.rmdir()
         if not remove(path, hashes):
             continue
-        if skill.name in ("upagent-pattern-10", "upagent-pattern-20"):
+        if skill.name in RETIRED_WORKFLOWS:
             workflows = skill / "workflows"
-            for name, digest in RETIRED["workflows"].items():
-                remove(workflows / name, [digest])
+            for name, digests in RETIRED_WORKFLOWS[skill.name].items():
+                remove(workflows / name, digests)
             if (
                 workflows.is_dir()
                 and not workflows.is_symlink()
@@ -2140,9 +2169,6 @@ def _prune_removed_cc_skills(dest: Path, log: RunLog) -> int:
 # never removed.
 LEGACY_RUNNER_SKILL_MARKERS = {
     "team": ("ask_brain", "meta-orchestrator"),
-    "meta-cc-plan-and-grill": ("name: meta-cc-plan-and-grill",),
-    "meta-plan-check": ("name: meta-plan-check",),
-    "meta-plan-convert": ("name: meta-plan-convert",),
     "grill-me": ("name: grill-me\ndescription: Interview the user about a plan or design until shared",),
     "prd-to-plan": ("name: prd-to-plan\ndescription: Turn a PRD into a multi-phase implementation plan",),
 }
@@ -4605,6 +4631,8 @@ def cmd_update(args: argparse.Namespace) -> None:
     # run observe (and act on) the half-reconciled state in between.
     with home_lock(log):
         manifest = HomeManifest()
+        # Free old real copies before linking any same-name this_repo replacement.
+        _prune_retired_home_copies(log)
         log.always("=== link ===")
         do_link(cfg, log, manifest)
         log.always("=== global ===")

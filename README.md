@@ -15,7 +15,7 @@ Set `global:` with `just configure -g cc,pi` or your chosen harnesses, then run 
 
 Finish outstanding work first. In each destination, remove imports of the retired hub and runner from the root justfile. Otherwise even unrelated recipes can fail to load after the update. Replace any retired public inputs in local recipes or remove those recipes. `just update` names affected recipes and stops before copying files.
 
-Run `just update` from the kit. It removes retired public sources, matching generated outputs and managed home links. It leaves `this_repo/`, modified destination outputs and session history alone. Review any files it reports as kept. The next `just configure` drops obsolete offering selections from the machine and destination settings.
+Run `just update` from the kit. It removes retired public sources and managed home links. It also checks older generated files, including Pattern 0, its workflows, and home copies from before the manifest. Cleanup requires a known path and matching SHA-256. A `this_repo/` replacement takes precedence. Review files reported as kept: an edited skill can still refer to a retired command. Session history stays in place. The next `just configure` drops obsolete offering selections from the machine and destination settings.
 
 ## License
 
