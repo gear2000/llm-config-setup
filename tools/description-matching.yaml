@@ -5,13 +5,6 @@ boundary_cases:
   kafka_generic_queue: "Add a generic in-process background queue for slow email sends."
   kafka_unrelated_event_system: "Model DOM click events in a browser component without brokers or streams."
 items:
-  - name: adversarial-evaluator
-    source: .shared-llm/public/layers/agents/common/adversarial-evaluator.description.md
-    should_match:
-      - "Perform the mandatory adversarial review before closing this plan phase."
-      - "Check finished phase work for scope drift and unsupported done claims."
-    should_not_match: "Advise during an in-progress phase without making a gate decision."
-    routing_words: [adversarial, phase, plan, CLEARED]
   - name: aws-agent
     source: .shared-llm/public/layers/agents/common/aws.description.md
     should_match:
@@ -82,13 +75,6 @@ items:
       - "Find utility duplication and CI coverage gaps across packages."
     should_not_match: "Implement a new package feature."
     routing_words: [Python, monorepo, packages, CI]
-  - name: phase-evaluator
-    source: .shared-llm/public/layers/agents/common/phase-evaluator.description.md
-    should_match:
-      - "Evaluate durable evidence for one completed plan phase."
-      - "Recommend PASSED, FAILED, or BLOCKED for an UpAgent stage."
-    should_not_match: "Lead the phase implementation cockpit."
-    routing_words: [phase, evidence, PASSED, BLOCKED]
   - name: plan-adversary
     source: .shared-llm/public/layers/agents/common/plan-adversary.description.md
     should_match:
@@ -96,13 +82,6 @@ items:
       - "Review phase boundaries and acceptance criteria before implementation."
     should_not_match: "Implement the accepted plan."
     routing_words: [adversarial, plans, phase, acceptance]
-  - name: plan-watchdog
-    source: .shared-llm/public/layers/agents/common/plan-watchdog.description.md
-    should_match:
-      - "Check whether a managed phase is still on track."
-      - "Review durable evidence and return ON_TRACK, REWORK, or BLOCKED."
-    should_not_match: "Continuously patrol all plan activity."
-    routing_words: [plan-phase, conformance, ON_TRACK, REWORK]
   - name: playwright-cli-agent
     source: .shared-llm/public/layers/agents/common/playwright-cli.description.md
     should_match:
@@ -110,13 +89,6 @@ items:
       - "Interactively drive a browser session to inspect a page."
     should_not_match: "Create a polished standalone HTML report from scratch."
     routing_words: [browser, tests, Static HTML, create-html]
-  - name: team-pulse
-    source: .shared-llm/public/layers/agents/common/team-pulse.description.md
-    should_match:
-      - "Watch one durable result path for a terminal result."
-      - "Alert the owner when the assigned plan run result appears."
-    should_not_match: "Evaluate whether the phase result is acceptable."
-    routing_words: [watcher, plan, result, alerts]
   - name: backend-skill
     source: .shared-llm/public/layers/skills/common/backend/description.md
     should_match:
@@ -173,27 +145,6 @@ items:
       - "Ask Codex for peer investigation help."
     should_not_match: "Rescue an emergency failure with a watchdog."
     routing_words: [Delegate, Codex, refactor, investigation]
-  - name: hil
-    source: .shared-llm/public/layers/slash-commands/common/claude/hil/description.md
-    should_match:
-      - "Execute this approved plan.md."
-      - "Start the HIL relay to a plan-implementer."
-    should_not_match: "Control a checked plan.md and route.yaml under a five-stage route."
-    routing_words: [HIL, plan.md, HERDR_ENV, plan-implementer]
-  - name: phase-leader
-    source: .shared-llm/public/layers/slash-commands/common/common/phase-leader/description.md
-    should_match:
-      - "Run one canonical plan phase in a cockpit pane."
-      - "Place durable UpAgent stage orders and write phase-result.json."
-    should_not_match: "Draft a new plan from scratch."
-    routing_words: [phase, HERDR_ENV, UpAgent, phase-result.json]
-  - name: plan-implementer
-    source: .shared-llm/public/layers/slash-commands/common/common/plan-implementer/description.md
-    should_match:
-      - "Run the approved plan.md as the plan-implementer."
-      - "Hire UpAgent workers for plan slices and ask HIL when blocked."
-    should_not_match: "Run one canonical plan phase from route.yaml."
-    routing_words: [plan.md, UpAgent, HIL, HERDR_ENV]
   - name: playwright-cli-command
     source: .shared-llm/public/layers/slash-commands/common/common/playwright-cli/description.md
     should_match:
@@ -201,13 +152,6 @@ items:
       - "Verify an existing local HTML file in the browser only."
     should_not_match: "Create the HTML artifact itself."
     routing_words: [browser, screenshots, Static HTML, create-html]
-  - name: tui-control
-    source: .shared-llm/public/layers/slash-commands/common/common/tui-control/description.md
-    should_match:
-      - "Control a checked plan.md and route.yaml under HERDR_ENV."
-      - "Run phase leaders and update run-status.md."
-    should_not_match: "Implement a plan phase directly."
-    routing_words: [TUI, plan.md, route.yaml, HERDR_ENV]
   - name: writing-for-agents
     source: .shared-llm/public/layers/slash-commands/common/common/writing-for-agents/description.md
     should_match:

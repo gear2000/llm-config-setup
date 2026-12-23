@@ -297,7 +297,7 @@ or it returns `agent_prompt_stalled`. Read the pane before deciding what happene
 or stalled response does not prove non-delivery, so do not blindly send the same task again.
 Use `herdr agent send-keys reviewer esc` for deliberate agent UI control.
 
-UpAgent also waits for Cursor's official SessionStart registration before its first prompt.
+Wait for Cursor's official SessionStart registration before its first prompt.
 The 0.9.5 ready flag can precede an input UI that accepts Enter. Reinstall integrations with
 the pinned binary when changing versions; an unfamiliar first-run dialog can look idle.
 

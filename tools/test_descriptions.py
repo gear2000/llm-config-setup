@@ -17,22 +17,12 @@ SPECIALISTS = ["clickhouse", "kafka", "lucidchart", "drawio", "create-html"]
 HOME_SKILL_SPECIALISTS = ["drawio", "create-html"]
 REPORT_CONTRACT = ".shared-llm/public/layers/agents/common/_report-contract.md"
 STRICT_OUTPUT_AGENT_RECIPES = (
-    "adversarial-evaluator",
     "code-review",
-    "intake-clerk",
-    "phase-evaluator",
     "plan-adversary",
-    "plan-watchdog",
     "planner",
     "researcher",
-    "team-pulse",
-    "upagent-account-manager",
-    "upagent-checker",
-    "upagent-rescuer",
-    "upagent-sentinel",
 )
 REWRITTEN_DESCRIPTION_SOURCES = {
-    ".shared-llm/public/layers/agents/common/adversarial-evaluator.description.md",
     ".shared-llm/public/layers/agents/common/aws.description.md",
     ".shared-llm/public/layers/agents/common/backend.description.md",
     ".shared-llm/public/layers/agents/common/clickhouse.description.md",
@@ -43,11 +33,8 @@ REWRITTEN_DESCRIPTION_SOURCES = {
     ".shared-llm/public/layers/agents/common/kafka.description.md",
     ".shared-llm/public/layers/agents/common/lucidchart.description.md",
     ".shared-llm/public/layers/agents/common/monorepo-pkgs.description.md",
-    ".shared-llm/public/layers/agents/common/phase-evaluator.description.md",
     ".shared-llm/public/layers/agents/common/plan-adversary.description.md",
-    ".shared-llm/public/layers/agents/common/plan-watchdog.description.md",
     ".shared-llm/public/layers/agents/common/playwright-cli.description.md",
-    ".shared-llm/public/layers/agents/common/team-pulse.description.md",
     ".shared-llm/public/layers/skills/common/backend/description.md",
     ".shared-llm/public/layers/skills/common/clickhouse/description.md",
     ".shared-llm/public/layers/skills/common/create-html/description.md",
@@ -56,11 +43,7 @@ REWRITTEN_DESCRIPTION_SOURCES = {
     ".shared-llm/public/layers/skills/common/lucidchart/description.md",
     ".shared-llm/public/layers/skills/common/update-shared-llm/description.md",
     ".shared-llm/public/layers/slash-commands/common/claude/codex-delegate/description.md",
-    ".shared-llm/public/layers/slash-commands/common/claude/hil/description.md",
-    ".shared-llm/public/layers/slash-commands/common/common/phase-leader/description.md",
-    ".shared-llm/public/layers/slash-commands/common/common/plan-implementer/description.md",
     ".shared-llm/public/layers/slash-commands/common/common/playwright-cli/description.md",
-    ".shared-llm/public/layers/slash-commands/common/common/tui-control/description.md",
     ".shared-llm/public/layers/slash-commands/common/common/writing-for-agents/description.md",
     ".shared-llm/public/llm/pi/common/agents/tf-reviewer.md",
 }
@@ -750,24 +733,6 @@ def test_global_skill_documentation_lists_match_registered_conventions() -> None
     assert f"`{expected_onboarding}`" in (REPO / "UPINSTALL.md").read_text()
 
 
-def test_upagent_roster_contains_new_specialists_with_required_offering_and_locations() -> (
-    None
-):
-    roster = yaml.safe_load(
-        (
-            REPO / ".shared-llm/public/extensions/common/upagent/specialists.yaml"
-        ).read_text()
-    )["specialists"]
-    by_name = {entry["name"]: entry for entry in roster}
-    for name in SPECIALISTS:
-        entry = by_name[name]
-        assert entry["location"] == f".claude/agents/{name}.md"
-        assert entry["offering"] == "claude-sonnet-5-5"
-        assert entry["effort"] == "high"
-        assert len(entry["description"]) < 160
-        assert "..." not in entry["description"]
-
-
 def test_description_matching_checklist_shape_and_routing_words() -> None:
     data = yaml.safe_load((REPO / "tools/description-matching.yaml").read_text())
     items = data["items"]
@@ -872,30 +837,7 @@ def test_setup_destination_contains_required_gates() -> None:
         "Never edit generated outputs",
         "this_repo/compose/claude-md/",
         "this_repo/compose/agents-md/",
-        "Do you want me to analyze that area more deeply and add a dest-contextual specialist",
-        "SETUP-SPECIALISTS.md",
     ]
     for needle in required:
         assert needle in text, needle
     assert "do not restructure" in text.lower() or "Do not move packages" in text
-
-
-def test_setup_specialists_contains_overlay_and_hub_gates() -> None:
-    text = (REPO / "SETUP-SPECIALISTS.md").read_text()
-    required = [
-        "this_repo/extensions/common/upagent/specialists.yaml",
-        "this_repo/compose/agents/",
-        "just upagent-specialists",
-        "materialized views",
-        "Do not refactor the dest",
-        "Never hand-edit `.claude/agents/<name>.md`",
-        "Reuse the kit entry when the generic persona is enough",
-        "_report-contract.md",
-        "offering: claude-sonnet-5-5",
-    ]
-    for needle in required:
-        assert needle in text, needle
-    readme = (
-        REPO / ".shared-llm/public/extensions/common/upagent/README.md"
-    ).read_text()
-    assert "SETUP-SPECIALISTS.md" in readme

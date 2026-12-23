@@ -18,7 +18,6 @@ import argparse
 import importlib.util
 import json
 import re
-import shutil
 import sys
 from pathlib import Path
 
@@ -903,14 +902,12 @@ def test_global_routes_by_scope_and_excludes_do_star_from_cc(tmp_path: Path) -> 
     assert (cc / "qa/SKILL.md").exists()
     assert (pi / "qa/SKILL.md").exists()
 
-    # do-* workflow commands reach Pi only: not cc, not codex.
-    assert (pi / "do-convert/SKILL.md").exists()
-    assert not (cc / "do-convert").exists(), "do-* must not land in Claude Code home"
-    assert not (codex / "do-convert").exists(), "do-* must not land in Codex home"
-
-    # Claude-scoped cc-* command reaches cc only.
-    assert (cc / "cc-convert/SKILL.md").exists()
-    assert not (pi / "cc-convert").exists()
+    assert (codex / "qa/SKILL.md").exists()
+    assert (cc / "codex-delegate/SKILL.md").exists()
+    assert not (pi / "codex-delegate").exists()
+    assert not (codex / "codex-delegate").exists()
+    assert m._global_targets_for("common", "do-example") == {"pi"}
+    assert m._global_targets_for("claude", "cc-example") == {"cc"}
 
 
 def test_global_respects_configured_harness_subset(tmp_path: Path) -> None:
@@ -977,53 +974,6 @@ def test_do_star_is_pi_only_cc_star_is_claude_only(tmp_path: Path) -> None:
     assert (codex / "demo").is_symlink()
     assert not (codex / "do-plan-and-grill").exists()
     assert not (codex / "cc-plan-and-grill").exists()
-
-
-def test_generic_upagent_slash_skills_compose_and_link_to_every_harness(
-    tmp_path: Path,
-) -> None:
-    m = _load()
-    home = tmp_path / "home"
-    _patch_home(m, home)
-    dest = tmp_path / "dest"
-    _scaffold_dest(dest)
-    kit = TOOLS.parent / ".shared-llm/public"
-    shared = dest / ".shared-llm/public"
-    names = (
-        "upagent-run",
-        "upagent-ls",
-        "upagent-get",
-        "upagent-cancel",
-        "upagent-cleanup",
-    )
-    for name in names:
-        shutil.copytree(
-            kit / f"layers/slash-commands/common/common/{name}",
-            shared / f"layers/slash-commands/common/common/{name}",
-        )
-        recipe = shared / f"compose/slash-commands/common/common/{name}.yaml"
-        recipe.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(
-            kit / f"compose/slash-commands/common/common/{name}.yaml", recipe
-        )
-    cfg = _cfg(m, dest, ["cc", "pi", "codex"])
-
-    m.do_compose(cfg, _quiet(m))
-    m.do_link(cfg, _quiet(m))
-
-    commands = {
-        "upagent-run": "request",
-        "upagent-ls": "lists",
-        "upagent-get": "get",
-        "upagent-cancel": "cancel",
-        "upagent-cleanup": "cleanup",
-    }
-    for name in names:
-        skill = dest / f".claude/skills/{name}/SKILL.md"
-        assert skill.is_file()
-        assert f"just upagent {commands[name]}" in skill.read_text()
-        assert (home / f".pi/agent/skills/{name}").is_symlink()
-        assert (home / f".agents/skills/{name}").is_symlink()
 
 
 def test_rexhub_skill_composes_and_links_to_every_harness(tmp_path: Path) -> None:
@@ -1159,16 +1109,14 @@ def test_compose_prunes_removed_cc_command_output(tmp_path: Path) -> None:
     )
 
 
-def test_common_meta_plan_aliases_reach_all_non_prefix_harnesses(
-    tmp_path: Path,
-) -> None:
+def test_common_local_commands_reach_pi_and_codex(tmp_path: Path) -> None:
     m = _load()
     home = tmp_path / "home"
     _patch_home(m, home)
     dest = tmp_path / "dest"
     _scaffold_dest(dest)
-    _add_slash_skill(dest, "meta-plan-convert", "common")
-    _add_slash_skill(dest, "meta-plan-check", "common")
+    _add_slash_skill(dest, "local-format", "common")
+    _add_slash_skill(dest, "local-check", "common")
     cfg = _cfg(m, dest, ["pi", "codex"])
 
     m.do_compose(cfg, _quiet(m))
@@ -1176,10 +1124,9 @@ def test_common_meta_plan_aliases_reach_all_non_prefix_harnesses(
 
     pi = home / ".pi/agent/skills"
     codex = home / ".agents/skills"
-    assert (pi / "meta-plan-convert").is_symlink()
-    assert (pi / "meta-plan-check").is_symlink()
-    assert (codex / "meta-plan-convert").is_symlink()
-    assert (codex / "meta-plan-check").is_symlink()
+    for name in ("local-format", "local-check"):
+        assert (pi / name).is_symlink()
+        assert (codex / name).is_symlink()
 
 
 def test_check_passes_after_update_and_fails_on_violation(tmp_path: Path) -> None:

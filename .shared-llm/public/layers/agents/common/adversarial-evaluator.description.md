@@ -1,1 +1,0 @@
-Mandatory end-of-phase adversarial gate for a completed plan phase. Reviews finished work against the plan for scope drift, incomplete work, unsupported done claims, and silent failures; returns CLEARED or VEERED with evidence.
