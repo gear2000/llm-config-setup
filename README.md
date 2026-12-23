@@ -7,7 +7,7 @@ A portable starter kit for assembling `CLAUDE.md`, `AGENTS.md`, skill files, and
 Choose one hub for the session:
 
 - [`/rexhub`](docs/REXHUB.md) runs one worker in a local Rex block.
-- [`/upagenthub`](.shared-llm/public/extensions/common/upagenthub/README.md) runs one worker in a local Herdr **preview** pane. Stable Herdr 0.9.5 is not compatible.
+- [`/upagenthub`](.shared-llm/public/extensions/common/upagenthub/README.md) runs one worker in an unfocused workspace on the caller's Herdr server. Outside Herdr, specify a named session.
 
 Set `global:` with `just configure -g cc,pi` or your chosen harnesses, then run `just update`. The kit installs the skills and Python runtime, not the terminal servers. Give the worker one task and check its result against the Git diff. Neither hub runs a plan automatically.
 
@@ -61,7 +61,7 @@ just reset                       # heavy hammer: delete all kit-owned state, the
 - `just update` always writes a full run log under `/tmp/.shared-llm-<uid>/log/<timestamp>.log` (one private folder per unix user, so several accounts can share a machine); `-v` also prints the per-file detail to the terminal.
 - **Building blocks** (`just update` runs them in order; each is also callable on its own): `just copy`, `just compose`, `just link`, and `just global` for home skills, agents and runtime.
 - `just pi-extensions` installs the pinned third-party Pi extensions via the `pi` CLI (a network step; no-op if `pi` is absent).
-- `just herdr-pin` installs Herdr **0.9.5** from the GitHub release (`tools/install-herdr.sh`). This pins stable Herdr for the session tools, not the preview binary for `/upagenthub`. Do not run `herdr update` or the unpinned `herdr.dev/install.sh`.
+- Dotfiles install and update the single `herdr` on `PATH`. The kit requires `0.9.5-preview.2026-12-05-47171967debc` or newer. Check with `herdr --version` and `herdr config check`.
 - `just misc` installs third-party skills this kit does not compose (Lavish, quota-axi, Impeccable, Plannotator). `unslop` is kit-composed by `just update`.
 - `just ovis-pair` prints a one-time pairing PIN for [Ovis](https://github.com/devswha/ovis), herdr's browser/phone client. The PIN lasts 10 minutes and pairs one device, and the command also prints the phone address and a QR code. A paired device stays signed in without the token. `just ovis-token` prints the `OVIS_TOKEN` Ovis reads. Both look up Ovis's settings folder (`herdr plugin config-dir devswha.ovis`) through herdr, so you never need its path.
 - `tools/t3-setup.sh` sets up a person's own always-on [T3 Code](https://github.com/pingdotgg/t3code) server under their own Unix login, so they can run coding agents from their phone through T3 Connect. Guide (also for agents): [`docs/T3-SETUP.md`](docs/T3-SETUP.md). Flow picture: [`docs/t3-setup.html`](docs/t3-setup.html).
@@ -190,13 +190,12 @@ The repo splits into the **source tree** (`.shared-llm/`) and the **engine + con
       hubcore.py                  — shared worker runtime
       rexhub/                     — local Rex workers
       upagenthub/                 — local Herdr preview workers
-      herdr/                      — stable Herdr lab and session tools
+      herdr/                      — guarded Herdr lab sessions
     extensions/this_repo/         — tool-module extensions (pi-hub, tf); justfile-imported
 tools/
   harness.py                      — the ONE engine: compose + config-driven copy/compose/link/global
   retired-outputs.json            — retired public paths and checksums of known generated files
   install-pi-extensions.sh        — `pi install` helper for the pinned third-party extensions
-  install-herdr.sh                — pin stable Herdr 0.9.5 (do not `herdr update`)
   install-misc.sh                 — Lavish, quota-axi, Impeccable, Plannotator (not kit-composed)
   t3-setup.sh                     — your own always-on T3 Code server, used from your phone
 justfile                          — init / configure / update, the building blocks, tests, and the Pi launch group
@@ -307,7 +306,7 @@ When `~/.shared-llm.yaml` has a nonempty `global:` list, `just update` (or `just
 2. **The generic agents** — composes the `agents/` recipes (roster and count in the Inventory section), syncs each persona into `~/.shared-llm/generated/agents/`, and symlinks it into the home agent dirs: `~/.claude/agents/` and `~/.pi/agent/agents/`. Codex has no user-agent directory, so agents skip it — the engine never invents one.
 3. **Pi runtime** — copies the bundled Pi extensions, agent personas, and themes into `~/.shared-llm/generated/` and symlinks them from there into `~/.pi/` (reconciling: create / re-point / prune), and scaffolds `~/.pi/agent/settings.json` from the template only if absent.
 4. **Claude runtime** — copies the generic hooks and the statusline into the generated tree and links them into `~/.claude/hooks/` and `~/.claude/statusline.sh`, and scaffolds `~/.claude/settings.json` from `settings.template.json` only if absent — settings stays a **real file** on purpose: Claude Code mutates it at runtime, and a rename-style save would silently replace a symlink.
-5. **Herdr config** — deploys `herdr-config.toml` the same way, as a generated copy linked at `~/.config/herdr/config.toml`: creates/repoints links managed by this kit and leaves a foreign real file or link untouched with a loud warning. That file does not install the `herdr` binary. Pin **0.9.5** with `just herdr-pin`; other versions are outside this port.
+5. **Herdr config** — deploys `herdr-config.toml` the same way, as a generated copy linked at `~/.config/herdr/config.toml`: creates/repoints links managed by this kit and leaves a foreign real file or link untouched with a loud warning. The kit manages the config only. Dotfiles manage the binary.
 6. **Worker runtime** — copies `hubcore.py` and the enabled `rexhub/` and `upagenthub/` modules into `~/.shared-llm/generated/extensions/common/`. The skills call those files directly. No `PATH` change is needed.
 
 Home links always point into `~/.shared-llm/generated/`, never into the kit checkout, so moving or deleting the repository never breaks a live runtime.

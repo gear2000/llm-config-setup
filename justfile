@@ -91,13 +91,6 @@ pi-extensions:
     @command -v pi >/dev/null || { echo "pi not found — skipping"; exit 0; }
     bash tools/install-pi-extensions.sh
 
-# Pin stable Herdr to 0.9.5. The separate preview binary is not installed here.
-# Other versions require a separate compatibility check. Do not run `herdr update`.
-#   just herdr-pin
-#   just herdr-pin --check
-herdr-pin *args:
-    bash tools/install-herdr.sh {{args}}
-
 # Third-party skills this kit does not compose: Lavish, quota-axi, Impeccable,
 # Plannotator. unslop is kit-composed via `just update`, not this recipe.
 misc:

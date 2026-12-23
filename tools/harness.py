@@ -1335,6 +1335,9 @@ RETIRED_SKILLS = {
 }
 RETIRED_COMMON_RELS = (
     *RETIRED["common"],
+    "extensions/common/herdr/LAB095.md",
+    "extensions/common/herdr/isolated_lab.py",
+    "extensions/common/herdr/isolated_lab_test.py",
     "layers/llm/common/common/ascii-communication.md",
     "layers/llm/common/common/plain-english.md",
     "layers/llm/common/common/unslop.md",
@@ -1635,7 +1638,7 @@ def cmd_init(args: argparse.Namespace) -> None:
         "init: all prerequisites present. Next: `just configure -s ~/.shared-llm`, `just configure -g cc,pi`, then `just update`."
     )
     print(
-        "init: pin Herdr 0.9.5 with `just herdr-pin` (do not `herdr update`; other Herdr versions are untested)."
+        "init: dotfiles manage `herdr` on PATH. Check `herdr --version` for 0.9.5-preview.2026-12-05-47171967debc or newer."
     )
     print(
         "init: for the Pi harness, `npm install -g @earendil-works/pi-coding-agent` then `just pi-extensions`."

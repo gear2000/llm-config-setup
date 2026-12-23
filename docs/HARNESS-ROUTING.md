@@ -74,6 +74,6 @@ skills from `~/.pi/agent/skills/`, not `<repo>/.pi/skills/`.
 ## Worker commands
 
 `/rexhub` and `/upagenthub` are common commands. Set `global:` to install the
-runtime. Use [Rex](REXHUB.md) or [Herdr preview](../.shared-llm/public/extensions/common/upagenthub/README.md),
-not stable Herdr. Give the worker one bounded task. The caller checks the result
+runtime. Use [Rex](REXHUB.md) or [Herdr preview](../.shared-llm/public/extensions/common/upagenthub/README.md).
+Give the worker one bounded task. The caller checks the result
 against the diff and decides what to do next.
