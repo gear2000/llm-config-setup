@@ -2,12 +2,14 @@
 
 Use a dedicated trusted worktree and a deadline. Claude skips permissions and Codex bypasses approvals and its sandbox. A worktree is not a security boundary. Do not broaden permissions on retry. Give the worker a UTF-8 task file with test instructions. The hub adds the result contract.
 
-Require `UPAGENTHUB_HERDR_BIN` and exactly one of `UPAGENTHUB_SOCKET` or `UPAGENTHUB_SESSION` for preview `2026-12-05-47171967debc`. Get the explicit anchor pane from the owner. Never infer the target from focus or use stable Herdr. If the binary, socket or ownership check fails, stop and report the error.
+Use the dotfiles-managed `herdr` on `PATH` (override: `UPAGENTHUB_HERDR_BIN`). Server `ping` must report `0.9.5-preview.2026-12-05-47171967debc` or newer, protocol 22 or higher. Inside Herdr, keep the caller's environment and omit `--session`. Outside, require the owner's explicit non-default `UPAGENTHUB_SESSION` or `--session NAME`. Never guess. Stop on a routing, version or ownership error.
+
+The hub creates an unfocused workspace. Do not split, resize, focus or close the caller's pane.
 
 ## Start and observe
 
 ```bash
-~/.shared-llm/generated/extensions/common/upagenthub/upagenthub.py submit <name> --pane <anchor> --agent <claude|codex|pi|cursor> --cwd <worktree> --prompt-file <task> --limit 1800
+~/.shared-llm/generated/extensions/common/upagenthub/upagenthub.py submit <name> --agent <claude|codex|pi|cursor> --cwd <worktree> --prompt-file <task> --limit 1800
 ~/.shared-llm/generated/extensions/common/upagenthub/upagenthub.py wait <label>
 ~/.shared-llm/generated/extensions/common/upagenthub/upagenthub.py check <label>
 ```
@@ -26,7 +28,7 @@ Use `--mode interactive` on submit or resume a completed headless turn:
 ~/.shared-llm/generated/extensions/common/upagenthub/upagenthub.py continue <label> --mode interactive --prompt-file <next>
 ```
 
-On `blocked` or `prompt_sent: false`, inspect the screen with the selected preview binary and socket. Ask the owner to handle trust, login or permission dialogs. Only after `delivery: unsent` and confirmed readiness use `submit --continue <label>` to send the saved task. Never replay `sending` or `unknown`. While the human types, suspend automation. After they hand back control, check identity and wait for rest. A visible `idle` is not completion.
+On `blocked` or `prompt_sent: false`, read the worker pane on the same server without changing focus. Ask the owner to handle trust, login or permission dialogs. Only after `delivery: unsent` and confirmed readiness use `submit --continue <label>` to send the saved task. Never replay `sending` or `unknown`. While the human types, suspend automation. After they hand back control, check identity and wait for rest. A visible `idle` is not completion.
 
 ## Verify and finish
 

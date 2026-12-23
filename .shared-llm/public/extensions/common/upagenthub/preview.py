@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import shlex
+import shutil
 import signal
 import socket
 import struct
@@ -14,6 +15,7 @@ import time
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -31,20 +33,59 @@ def birth(pid: int, *, waitable: bool = False) -> int:
     return int(fields[19])
 
 
-def endpoint(path: str | None, session: str | None) -> str:
-    if bool(path) == bool(session):
-        raise HubError("select exactly one Herdr --socket or --session")
-    if session:
-        if (
-            not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", session)
-            or session == "default"
-        ):
-            raise HubError("select a named non-default session")
-        config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-        path = str(config / "herdr/sessions" / session / "herdr.sock")
-    if not path or not Path(path).is_absolute():
-        raise HubError("Herdr socket must be absolute")
-    return path
+def endpoint(session: str | None) -> str:
+    """Use Herdr's pane routing, never a guessed default or a focused pane."""
+    if os.getenv("HERDR_ENV") == "1":
+        if session is not None:
+            raise HubError("inside Herdr use the caller's server, omit --session")
+        path = os.getenv("HERDR_SOCKET_PATH")
+        if path:
+            if not Path(path).is_absolute():
+                raise HubError("HERDR_SOCKET_PATH must be absolute")
+            return path
+        session = os.getenv("HERDR_SESSION")
+        if not session:
+            raise HubError("inside Herdr need HERDR_SOCKET_PATH or HERDR_SESSION")
+    if (
+        not session
+        or session in {"default", ".", ".."}
+        or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", session)
+    ):
+        raise HubError(
+            "select a named non-default Herdr session with --session or UPAGENTHUB_SESSION"
+        )
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    if not config.is_absolute():
+        raise HubError("Herdr config root must be absolute")
+    return str(config / "herdr/sessions" / session / "herdr.sock")
+
+
+def supported(version: str) -> bool:
+    if version == VERSION:
+        return True
+    match = re.fullmatch(
+        r"(\d+)\.(\d+)\.(\d+)(?:-preview\.(\d{4}-\d{2}-\d{2})-[0-9a-f]{12})?", version
+    )
+    if not match:
+        return False
+    release, minimum = VERSION.split("-preview.")
+    base = tuple(map(int, match.groups()[:3]))
+    floor = tuple(map(int, release.split(".")))
+    if not match[4]:
+        # The unqualified release with this base version predates the preview.
+        return base > floor
+    # Hashes don't order builds on the same day. Require a later date.
+    try:
+        return base >= floor and date.fromisoformat(match[4]) > date.fromisoformat(
+            minimum[:10]
+        )
+    except ValueError:
+        return False
+
+
+def require_other_pane(pane: str) -> None:
+    if os.getenv("HERDR_ENV") == "1" and pane == os.getenv("HERDR_PANE_ID"):
+        raise HubError("refusing to operate on the caller pane")
 
 
 @dataclass
@@ -68,23 +109,26 @@ def receive(stream: BinaryIO) -> dict[str, Any]:
 
 
 class Preview:
-    def __init__(self, binary: str, path: str) -> None:
-        if (
-            not binary
-            or not Path(binary).is_absolute()
-            or not os.access(binary, os.X_OK)
-        ):
-            raise HubError("supply the absolute executable --herdr-bin")
-        self.binary = binary
+    def __init__(self, binary: str | None, path: str) -> None:
+        executable = shutil.which(binary if binary is not None else "herdr")
+        if not executable or not Path(executable).is_absolute():
+            raise HubError(
+                f"need Herdr {VERSION} or newer on PATH or set UPAGENTHUB_HERDR_BIN to its absolute path"
+            )
+        self.binary = executable
         self.path = path
         self.peer: tuple[int, int] | None = None
         pong = self.call("ping")
-        if (pong["type"], pong["version"], pong["protocol"]) != (
-            "pong",
-            VERSION,
-            PROTOCOL,
+        protocol = pong.get("protocol")
+        if (
+            pong.get("type") != "pong"
+            or not supported(str(pong.get("version")))
+            or not isinstance(protocol, int)
+            or protocol < PROTOCOL
         ):
-            raise HubError(f"expected Herdr {VERSION} protocol {PROTOCOL}, got {pong}")
+            raise HubError(
+                f"need Herdr {VERSION} or newer (protocol >= {PROTOCOL}); server ping returned {pong}"
+            )
 
     @contextmanager
     def request(
@@ -125,32 +169,29 @@ class Preview:
         with self.request(method, params, timeout) as (_, _, result):
             return result
 
-    def create(self, anchor: str, cwd: str) -> Target:
-        if not re.fullmatch(r"w[0-9A-Za-z]+:p[0-9A-Za-z]+", anchor):
-            raise HubError("supply an explicit --pane wN:pN to split")
+    def create(self, cwd: str) -> Target:
+        # Splitting even with focus=False resizes the caller's terminal.
         pane = self.call(
-            "pane.split",
-            target_pane_id=anchor,
-            direction="down",
+            "workspace.create",
             cwd=cwd,
             env={"HISTFILE": "/dev/null"},
             focus=False,
-        )["pane"]
-        if pane["pane_id"] == anchor:
-            raise HubError("split returned the anchor pane")
+        )["root_pane"]
+        require_other_pane(pane["pane_id"])
         with ExitStack() as rollback:
-            rollback.callback(self.discard_split, pane["terminal_id"])
+            rollback.callback(self.discard_worker, pane["terminal_id"])
             target = self._bootstrap(pane, cwd)
             rollback.pop_all()
             return target
 
-    def discard_split(self, terminal: str) -> None:
-        """Undo a fresh split even if shell discovery failed. Never guess by pane ID."""
+    def discard_worker(self, terminal: str) -> None:
+        """Undo creation even if shell discovery failed. Never guess by pane ID."""
         panes = self.call("session.snapshot")["snapshot"]["panes"]
         matches = [p for p in panes if p["terminal_id"] == terminal]
         if not terminal or len(matches) > 1:
-            raise HubError("cannot identify split terminal for cleanup")
+            raise HubError("cannot identify worker terminal for cleanup")
         if matches:
+            require_other_pane(matches[0]["pane_id"])
             self.call("pane.close", pane_id=matches[0]["pane_id"])
 
     def _bootstrap(self, pane: dict, cwd: str) -> Target:
@@ -167,11 +208,11 @@ class Preview:
             cwd,
             "",
         )
-        # pane.split has no argv option. Replace the initial shell in place so
+        # Replace the initial shell in place so
         # its PID, process group, cwd and provider environment stay pinned.
         marker = f"hub-{secrets.token_hex(4)}$"
         deadline = time.monotonic() + 5
-        # Accept any nonempty prompt only on this new, unfocused split. Require
+        # Accept any nonempty prompt only on this new, unfocused pane. Require
         # two settled foreground samples; launch checks the last line again.
         previous = ""
         while time.monotonic() < deadline:
@@ -252,6 +293,7 @@ class Preview:
 
     def require_foreground_shell(self, target: Target) -> None:
         info = self.inspect(target)
+        require_other_pane(target.pane)
         if not info or info["foreground_process_group_id"] != target.shell:
             raise HubError("owned shell is not in the foreground")
 
@@ -280,6 +322,7 @@ class Preview:
         fd = os.pidfd_open(runner)
         try:
             info = self.inspect(target)
+            require_other_pane(target.pane)
             if (
                 not info
                 or info["foreground_process_group_id"] != runner

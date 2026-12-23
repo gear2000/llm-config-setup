@@ -1,6 +1,19 @@
 # UpAgent Hub live drill
 
-2026-12-20, Linux x86-64, Herdr `preview-2026-12-05-47171967debc`, protocol 22. The preview ran as `hub-lab` with its own HOME, XDG directories, socket and integrations. No stable server was used. Each provider ran alone in a new Git worktree. These results cover the tested builds, not every provider version or terminal layout.
+## Caller isolation (fake provider)
+
+Use the dotfiles-managed `herdr` on `PATH`, version `0.9.5-preview.2026-12-05-47171967debc` or newer. To repeat the check without touching existing sessions:
+
+1. Start with an empty environment, a private HOME, XDG config, runtime, state, cache and data directories, and a disposable Git worktree. Put the test `herdr` and a fake `claude` first on the private `PATH`. Copy no provider credentials. Use `herdr config check` on the kit config.
+2. Provision a fresh named server with the [guarded helper](../.shared-llm/public/extensions/common/herdr/lab_session.py). Create a focused caller workspace. Outside Herdr, pass the session explicitly. Inside the caller pane, set no hub overrides. Record the focused pane, terminal, layout, terminal dimensions and shell PID.
+3. Run [submit, wait, continue, wait and finish](../.shared-llm/public/extensions/common/upagenthub/README.md) **inside** the caller. The fake writes the requested result and local conversation history, emits matching init and success events, and requires the same ID on resume. Check the file edit and caller snapshot after each turn. Only the worker workspace should disappear on finish.
+4. Confirm the caller still accepts commands. Tear down the named session with the helper and verify the private session list matches its initial state.
+
+Passed on the tagged preview (protocol 22): both turns returned `done`, the result validated, and the caller kept its focus, terminal, layout, size and shell. This check did not exercise provider TUIs.
+
+## Earlier real-provider drill
+
+These runs predate the switch from a split to an unfocused workspace. 2026-12-20, Linux x86-64, Herdr `preview-2026-12-05-47171967debc`, protocol 22. The preview ran as `hub-lab` with its own HOME, XDG directories, socket and integrations. Each provider ran alone in a new Git worktree. These results cover the tested builds, not every provider version or terminal layout.
 
 ## Results
 

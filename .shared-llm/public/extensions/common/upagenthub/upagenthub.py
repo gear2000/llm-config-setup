@@ -50,7 +50,7 @@ def _reserve(path: Path, rollback: ExitStack) -> None:
 
 
 def _undo_submit(server: Preview, terminal: str, directory: Path) -> None:
-    server.discard_split(terminal)
+    server.discard_worker(terminal)
     # Don't erase a runner's receipts if launch succeeded but the reply was lost.
     if not (directory / "turn-1.log").exists():
         for name in ("stdin", "worker.tmp", "worker.json", "lock"):
@@ -86,7 +86,7 @@ def submit(server: Preview, args: argparse.Namespace) -> dict:
         _reserve(directory, rollback)
         if not args.result:
             _reserve(result.parent, rollback)
-        target = server.create(args.pane, str(cwd))
+        target = server.create(str(cwd))
         rollback.callback(_undo_submit, server, target.terminal, directory)
         worker = Worker(
             label,
@@ -157,7 +157,6 @@ def start(
         worker.exit_code = worker.turn_pid = worker.turn_error = None
         worker.pending_prompt = text + core.result_instructions(worker.result_path)
         worker.turn += 1
-        server.call("pane.focus", pane_id=worker.target.pane)
     else:
         worker.pending_prompt = None
         text = core.prepare_turn(worker, text, limit, closeout)
@@ -372,7 +371,7 @@ def dispatch(args: argparse.Namespace) -> dict[str, Any]:
                 for w in (load(p.parent) for p in sorted(root().glob("*/worker.json")))
             ]
         }
-    server = Preview(args.herdr_bin, endpoint(args.socket, args.session))
+    server = Preview(args.herdr_bin, endpoint(args.session))
     if args.command == "submit" and not args.resume:
         return submit(server, args)
     directory = directory_for(args.label)
@@ -424,14 +423,11 @@ def parse(argv: list[str]) -> argparse.Namespace:
     for name in ("submit", "wait", "check", "continue", "closeout", "finish"):
         cmd = commands.add_parser(name)
         cmd.add_argument("--herdr-bin", default=os.getenv("UPAGENTHUB_HERDR_BIN"))
-        target = cmd.add_mutually_exclusive_group()
-        target.add_argument("--socket")
-        target.add_argument("--session")
+        cmd.add_argument("--session", help="named server outside Herdr only")
         if name == "submit":
             labels = cmd.add_mutually_exclusive_group(required=True)
             labels.add_argument("--label")
             labels.add_argument("--continue", dest="resume")
-            cmd.add_argument("--pane", default=os.getenv("UPAGENTHUB_PANE", ""))
             cmd.add_argument(
                 "--agent",
                 choices=("claude", "codex", "pi", "cursor", "agy"),
@@ -488,8 +484,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
             parser.error("submit requires --agent, --cwd and --prompt-file")
     if args.command == "finish" and args.stop and not args.keep:
         parser.error("--stop requires --keep")
-    if args.command != "ls" and not (args.socket or args.session):
-        args.socket = os.getenv("UPAGENTHUB_SOCKET")
+    if args.command != "ls" and args.session is None and os.getenv("HERDR_ENV") != "1":
         args.session = os.getenv("UPAGENTHUB_SESSION")
     return args
 

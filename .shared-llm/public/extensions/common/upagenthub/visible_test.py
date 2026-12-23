@@ -37,6 +37,21 @@ def worker(tmp_path: Path) -> Worker:
     )
 
 
+def test_interactive_start_and_delivery_do_not_focus(
+    worker: Worker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worker.turn = 0
+    worker.mode = "headless"
+    server = Mock(binary="/bin/herdr")
+    (tmp_path / "turn-1.log").write_text("ready\n")
+    idle = dict(state="idle", seq=1)
+    monkeypatch.setattr(visible, "inspect", lambda *args: idle)
+    monkeypatch.setattr(visible, "send", Mock(return_value=idle))
+    hub.start(server, tmp_path, worker, "hello", None, mode="interactive")
+    visible.send.assert_called_once()
+    server.call.assert_not_called()
+
+
 def test_wait_rereads_after_bounded_agent_wait(
     worker: Worker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

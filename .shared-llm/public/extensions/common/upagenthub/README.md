@@ -2,18 +2,18 @@
 
 Use only in a trusted local worktree. Claude skips permission prompts. Codex bypasses approvals and its sandbox. Headless Pi runs with `--no-extensions --no-mcp --no-approve`. Visible Pi uses the normal TUI with the saved session file. A separate worktree does not restrict what a worker can access.
 
-This is separate from UpAgent on stable Herdr. It needs Linux with `/proc` and pidfds, `/bin/bash`, `/usr/bin/env`, GNU `timeout`, Python 3.10+, and an existing preview server with a normal interactive shell. Use the same provider profile in the pane and the caller. Do not type into the worker shell. While a person drives the visible agent, stop automation. Never run two writers on the conversation.
+The hub needs Linux with `/proc` and pidfds, `/bin/bash`, `/usr/bin/env`, GNU `timeout`, Python 3.10+, and an existing preview server with a normal interactive shell. Use the same provider profile in the pane and the caller. Do not type into the worker shell. While a person drives the visible agent, stop automation. Never run two writers on the conversation.
 
-The kit deploys the CLI and its modules together for any global harness. As with Rexhub, it does not change `PATH`. Set the absolute binary and either the absolute API socket or a named session. For `--session`, the caller must use the server's XDG config root. The hub does not use `HERDR_*`, choose a focused pane, start a server or install integrations.
+The kit deploys the CLI and its modules for any global harness. Dotfiles supply `herdr` on `PATH`. The server must report `0.9.5-preview.2026-12-05-47171967debc` or newer and protocol 22 or higher on `ping`. Protocol alone is not enough. To test another executable, set `UPAGENTHUB_HERDR_BIN` or pass `--herdr-bin` with its absolute path.
+
+- **Inside Herdr** (`HERDR_ENV=1`), use the commands below as written. The caller's `HERDR_SOCKET_PATH` takes precedence over `HERDR_SESSION`. A hub session default cannot redirect the caller. Omit `--session`.
+- **Outside Herdr**, export `UPAGENTHUB_SESSION` or pass `--session NAME` on each server command. Use a running, named, non-default session and the same XDG config root as the server. `ls` reads local records only.
+
+The hub never starts a server, scans for a target or uses focus to choose a pane. The former `--socket` and `--pane` options are no longer used.
 
 ```bash
 hub=~/.shared-llm/generated/extensions/common/upagenthub/upagenthub.py
-export UPAGENTHUB_HERDR_BIN=/absolute/path/to/preview/herdr
-export UPAGENTHUB_SOCKET=/absolute/path/to/preview/herdr.sock
-# Instead of the socket: UPAGENTHUB_SESSION, or --session on each command.
-# --herdr-bin and --socket also work after the command name.
-
-"$hub" submit parser --pane w1:p1 --agent pi --cwd "$PWD" --prompt-file task.md
+"$hub" submit parser --agent pi --cwd "$PWD" --prompt-file task.md
 # Use the returned label, including its suffix. block_id is the new pane ID.
 "$hub" wait "$label"
 "$hub" check "$label"
@@ -24,11 +24,11 @@ export UPAGENTHUB_SOCKET=/absolute/path/to/preview/herdr.sock
 "$hub" ls
 ```
 
-`--pane` or `UPAGENTHUB_PANE` identifies the pane to split. `ping` must report `0.9.5-preview.2026-12-05-47171967debc` and protocol 22. Stable 0.9.5 also speaks protocol 22 and is refused. Each connection must belong to the chosen executable, user and server process. A moved pane must still have the same terminal and shell.
+Each worker gets a new, unfocused workspace on the selected server. This leaves the caller's pane and layout intact. Each connection must belong to the chosen executable, user and server process. A moved pane must still have the same terminal and shell.
 
-Herdr starts the configured shell on split. Leave the new pane unfocused during startup. The hub waits for a foreground shell and a stable, nonempty screen. The prompt can end in any character. The hub then replaces the shell in place with interactive Bash without profiles or rc files. The worker keeps the same shell PID and exported environment, but its prompt stays fixed across Git changes. The anchor keeps its original shell.
+Herdr starts the configured shell in the new workspace. Leave the new pane unfocused during startup. The hub waits for a foreground shell and a stable, nonempty screen. The prompt can end in any character. The hub then replaces the shell in place with interactive Bash without profiles or rc files. The worker keeps the same shell PID and exported environment, but its prompt stays fixed across Git changes.
 
-If setup fails, the hub closes the new split by terminal ID and removes the empty directories it created. It preserves caller-owned directories, results and any runner receipts. Once the fixed prompt appears, a changed prompt or pending input blocks launch and normal close. With owner approval, `finish "$label" --force` can discard pending shell input without executing it, including on panes created before this fix. It still checks the server, terminal, shell, worktree and foreground process.
+If setup fails, the hub closes only the new worker pane by terminal ID and removes the empty directories it created. It preserves caller-owned directories, results and any runner receipts. Once the fixed prompt appears, a changed prompt or pending input blocks launch and normal close. With owner approval, `finish "$label" --force` can discard pending shell input without executing it, including on panes created before this fix. It still checks the server, terminal, shell, worktree and foreground process.
 
 `--agent` accepts `claude`, `codex`, `pi`, or `cursor` (unified Grok 2.0.25). `agy` also requires `--enable-agy` and is **untested**. Pass model options after `--`. Cursor can also take explicit `--permission-mode acceptEdits` or `--allow` rules for Edit, Write and named Bash commands. Grant only the tools the owner authorized. Both modes reuse the original options. See [the live drill](../../../../../docs/UPAGENTHUB-DRILL.md) for build-specific results.
 
@@ -43,7 +43,7 @@ If setup fails, the hub closes the new split by terminal ID and removes the empt
 "$hub" finish "$label"
 ```
 
-You can also add `--mode interactive` to a new submit. Visible mode supports Claude, Codex, Pi and Cursor. A continuation needs the previous process to have exited and the owned shell to be ready. It checks saved history, uses the exact ID or Pi session file, and focuses the same pane. Missing history is an error, never a reason to open the latest conversation.
+You can also add `--mode interactive` to a new submit. Visible mode supports Claude, Codex, Pi and Cursor. A continuation needs the previous process to have exited and the owned shell to be ready. It checks saved history, uses the exact ID or Pi session file, and reuses the worker pane without taking focus. Switch to its workspace manually to interact. Missing history is an error, never a reason to open the latest conversation.
 
 The parent waits for the TUI and records its exit separately. The hub checks the foreground process, agent, reported session when present, event subscription and empty editor. A trust screen or unclear identity leaves `prompt_sent: false`. Inspect the pane before taking action. After the owner clears a dialog, `"$hub" submit --continue "$label"` delivers the original task only if `delivery` is `unsent`. Do not replay `sending` or `unknown`. A failed acknowledgement does not prove nondelivery.
 
