@@ -1,6 +1,6 @@
 # Set up a destination repository
 
-Give this file to an LLM (`@SETUP-DESTINATION.md`) when adding one target repository to an already-installed kit. Kit install, refresh, global harnesses, and UpAgent offering policy stay in [UPINSTALL.md](UPINSTALL.md).
+Give this file to an LLM (`@SETUP-DESTINATION.md`) when adding one target repository to an already-installed kit. Kit install, refresh and global harness settings stay in [UPINSTALL.md](UPINSTALL.md).
 
 Run every kit command from the cloned kit checkout, not from the destination.
 
@@ -14,9 +14,8 @@ Run every kit command from the cloned kit checkout, not from the destination.
 - Seed that repo's `.shared-llm/this_repo/` layers and compose recipes
 - Decide which folders get generated `CLAUDE.md` / `AGENTS.md`
 - Fill `TEMPLATE.*` stubs for that destination (Appendix)
-- Offer dest-contextual UpAgent specialists when this repo's practice is not in a kit persona
 
-Not this file: fresh kit install, `just update` after a kit pull with no new dest, changing `-g` or machine offering sets. Those are [UPINSTALL.md](UPINSTALL.md). Authoring a dest specialist after the user says yes is [SETUP-SPECIALISTS.md](SETUP-SPECIALISTS.md).
+For a fresh install, a refresh without a new destination, or changes to `-g`, use [UPINSTALL.md](UPINSTALL.md).
 
 ---
 
@@ -43,9 +42,8 @@ Ask only for unresolved facts:
 - **`path`** — exact git root
 - **`harnesses`** — `cc`, `pi`, `codex`, `cursor` (`cursor` uses the Codex surface). Default `cc,pi`
 - **`placeholders:`** — only if a kit-synced `public/` layer still has `{{TOKEN}}`s. Values live in `~/.shared-llm.yaml`, never in a committed layer
-- **`upagent.offering_sets`** — optional destination *replacement* (`just configure -d … --offering-sets`). Default: inherit machine `[standard]`
 - Repo-root `.shared-llm.yaml` `work_log:` — different file from the machine roster; optional; start from the kit `.shared-llm.yaml.example`
-- Justfile imports — only if the user wants them. The usual one is `import '.shared-llm/public/extensions/common/upagent/justfile'`
+- Optional justfile imports for standalone tools. Neither `/rexhub` nor `/upagenthub` needs an import. Both need the global runtime.
 
 Do not put commands, models, providers, health checks, or secrets in the machine roster. Never invent private URLs, account IDs, credential paths, or token values.
 
@@ -113,43 +111,27 @@ Revise until yes. Do not mutate yet.
 
 Done when the user accepts a concrete list of output paths (root plus any nested dirs).
 
-### 7 — Question 3 (dest-contextual specialists)
-
-The kit UpAgent hub already lists **generic** specialists (`clickhouse`, `kafka`, `backend`, …). A destination overlay adds personas that know **this repo's** practice so later agents can consult them.
-
-After any walk (friendliness, light placement, or a short extra scan if they skipped both), notice stack **and** practice. Example: not only "this repo uses ClickHouse", but "materialized views are the transformation pipeline."
-
-Ask, per finding: **I noticed [practice]. The kit has [generic specialist] / has none. Do you want me to analyze that area more deeply and add a dest-contextual specialist the UpAgent hub can consult?**
-
-- Yes: open [SETUP-SPECIALISTS.md](SETUP-SPECIALISTS.md). Analyze and write dest-owned agent layers, compose recipes, and `this_repo/extensions/common/upagent/specialists.yaml` in the mutate step. Do not refactor the dest.
-- No / empty list: skip. Kit specialists remain available when the hub runs in this dest.
-
-Reuse a kit specialist when the generic persona is enough. Dest overlay is for the contextual half (MV pipelines, RisingWave jobs, this-repo Go `internal/` rules).
-
-Done when the accepted specialist names are a concrete list (possibly empty).
-
-### 8 — Mutate (only after accept)
+### 7 — Mutate (only after accept)
 
 Ask permission once more if dest files will change, then:
 
-1. From the kit checkout: `just configure -d <repo> -l <harnesses>` (add `--offering-sets` or a `placeholders:` map only when collected). This writes `~/.shared-llm.yaml`. To park a dest without removing it: `just configure -d <repo> --ignore` (clear with `--unignore`). `ignore: true` is not `exclude:` — `exclude:` skips compose recipes, not dests.
+1. From the kit checkout: `just configure -d <repo> -l <harnesses>`. This writes `~/.shared-llm.yaml`. Add a `placeholders:` map to the destination entry if needed. To park a dest without removing it: `just configure -d <repo> --ignore` (clear with `--unignore`). `ignore: true` is not `exclude:` — `exclude:` skips compose recipes, not dests.
 2. Deposit `<repo>/.shared-llm/this_repo/`. Do not create `public/`; `just update` copies it.
    - Copy needed kit `TEMPLATE.*` stubs from `.shared-llm/public/layers/` (and recipes from `.shared-llm/public/compose/`) into the dest `this_repo/` tree, mirroring `layers/*/this_repo/` and `compose/`. Seed only stubs the accepted map needs. Delete unused stubs (`authoring.md`, `aws-execution-engine.md`, Python package leaves) when they do not apply.
    - Fill stubs from the tree and the user. Appendix groups A–J. Delete the `<!-- TEMPLATE -->` banner and drop the `TEMPLATE.` prefix.
    - For each accepted nested folder, add a layer plus a compose recipe under `this_repo/` (not a hand-written `CLAUDE.md`). Recipe `output:` is dest-root-relative, e.g. `source/packages/CLAUDE.md`. Adapt `TEMPLATE.example_package.md`, `TEMPLATE.example_service.md`, or `TEMPLATE.authoring.md`. Copy recipe shape from the kit `example-package.yaml` / `example-service.yaml` into `this_repo/compose/claude-md/` and/or `this_repo/compose/agents-md/`.
-   - For each accepted dest specialist, follow [SETUP-SPECIALISTS.md](SETUP-SPECIALISTS.md) write steps (persona layer, description, `this_repo/compose/agents/<name>.yaml`, overlay `this_repo/extensions/common/upagent/specialists.yaml`).
 3. Optional justfile import in the dest root justfile, only if the user chose it.
-4. `just descriptions`, then `just update`, then `just update` again. The second run must be a no-op. If specialists were added, from the dest run `just upagent-specialists` and confirm the new names.
+4. `just descriptions`, then `just update`, then `just update` again. The second run must be a no-op.
 
 Never edit generated outputs (`CLAUDE.md`, `AGENTS.md`, `.claude/skills/*/SKILL.md`, `.claude/agents/*.md`) by hand. Nested dest-owned recipes under `this_repo/compose/claude-md/` and `this_repo/compose/agents-md/` run on `just update`. Dest-owned agent recipes under `this_repo/compose/agents/` run too. Kit `example-package` / `example-service` recipes in `public/` do not.
 
 Preserve foreign files. Fail loud on unresolved placeholders, malformed config, missing prerequisites, or conflicting non-owned files.
 
-Done when `~/.shared-llm.yaml` lists this dest, dest `.shared-llm/this_repo/` has layers and recipes for the accepted map (and accepted specialists), generated files sit at those paths, and the second `just update` is idempotent.
+Done when `~/.shared-llm.yaml` lists this dest, dest `.shared-llm/this_repo/` has layers and recipes for the accepted map, generated files sit at those paths, and the second `just update` is idempotent.
 
-### 9 — Verification
+### 8 — Verification
 
-Summarize: dest path, harnesses, offering sets, accepted output paths, score if you ran analysis, accepted dest specialists (or none), future work left undone, files written.
+Summarize: dest path, harnesses, accepted output paths, score if you ran analysis, future work left undone, files written.
 
 ---
 
@@ -296,7 +278,7 @@ Use the **accepted file map** from the workflow, not a hardcoded `src/packages` 
 
 ### I — Work-log directory (optional)
 
-`planish_resolve.py` picks the directory where `/upagent-pipeline` writes its run log, plan and review page. Without configuration it defaults to `/var/tmp/{user}/work-log/{date}/{slug}` (one private folder per unix user).
+`planish_resolve.py` picks a work-log directory for plans and review pages. Without configuration it defaults to `/var/tmp/{user}/work-log/{date}/{slug}` (one private folder per unix user).
 
 Put a `.shared-llm.yaml` with a `work_log:` block at your repo root (or any ancestor directory) to control where plans land and which hostname URLs use — start from the tracked `.shared-llm.yaml.example`:
 

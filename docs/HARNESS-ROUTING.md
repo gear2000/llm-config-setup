@@ -12,9 +12,8 @@ Skills route **by name prefix**:
 | `cc-*` (Claude workflow) | ❌ | ✅       | ❌    |
 | common (`qa`, `python`, `security`, …) | ✅ | ✅ | ✅ |
 
-- `do-*` are Pi-only workflow commands.
-- `cc-*` are their Claude Code counterparts (Claude-only).
-- Everything else is common and goes everywhere the destination is configured for.
+- Local recipes can use `do-*` for Pi and `cc-*` for Claude Code.
+- Other commands follow their recipe scope. Common commands go to every configured harness.
 
 ## Why it's built this way
 
@@ -68,19 +67,13 @@ PASS  [<repo>] .claude/skills has NO do-*
 PASS  [<repo>] .pi-skills is do-* only
 ```
 
-Then confirm in the harnesses themselves: launch `pi` in the repo (shows `do-*`, no
-`cc-*`); open Claude Code in the repo (shows `cc-*`, no `do-*`). Pi discovers those
+If you have local prefix commands, confirm that Pi shows only the `do-*` group and
+Claude Code shows only the `cc-*` group alongside common commands. Pi discovers those
 skills from `~/.pi/agent/skills/`, not `<repo>/.pi/skills/`.
 
-## Planner-to-Herdr inventory
+## Worker commands
 
-- The kit ships no planning command. The human and the agent settle the plan directly (ASCII trees, or a `lavish` page) and save it as `plan.md`.
-- `cc-convert` (Claude Code) and `do-convert` (Pi) turn an approved plan into a checked run; `hil` executes one.
-- `do-*` remains Pi-only and `cc-*` remains Claude-only. `/hil` is Claude-only (recipe under `claude/`).
-- Default execution of an approved plan is `/hil` (Flow 1), in a human-started Claude Code pane;
-  Pi does not install `/hil`. `just run-start` launches the checked
-  pair into internal `/tui-control` (Flow 3); that controller creates one internal `/phase-leader`
-  leader per phase.
-- The redundant `meta-cc-plan-and-grill` wrapper and the one-release `meta-plan-convert` /
-  `meta-plan-check` aliases are retired and pruned. `rphase-*`, `cc-loop`, and `do-loop` are not
-  installed command surfaces.
+`/rexhub` and `/upagenthub` are common commands. Set `global:` to install the
+runtime. Use [Rex](REXHUB.md) or [Herdr preview](../.shared-llm/public/extensions/common/upagenthub/README.md),
+not stable Herdr. Give the worker one bounded task. The caller checks the result
+against the diff and decides what to do next.

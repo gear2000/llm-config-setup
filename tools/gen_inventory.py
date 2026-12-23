@@ -61,7 +61,7 @@ CATEGORIES: list[tuple[str, Path, str]] = [
         "Slash-command skills",
         SHARED / "compose" / "slash-commands",
         "Routed slash-command skills — `do-*` symlinks to Pi only, `cc-*` stays Claude-only. "
-        "`cc/do-convert --herdr` and Claude-only `/hil` are the primary workflow surface. Other common skills ship to every configured harness. Composed into a destination's "
+        "Common commands such as `/rexhub` and `/upagenthub` ship to every configured harness. Composed into a destination's "
         "`.claude/skills/<name>/SKILL.md`.",
     ),
 ]
