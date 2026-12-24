@@ -6,7 +6,7 @@
 
 - **Superlogical Rex**, installed by your dotfiles, not by this kit. Tested with Rex 1.0.1, API revision 31. Check `rex version --json` for `rex_version`. Debian ships an unrelated Perl tool named `rex`.
 - Run inside a **local Rex session** or pass `--session <target>` to `submit`. `rexhub` compares Rex PIDs with local `/proc`. Leave `REX_SERVER` unset or use a local Unix socket path such as `unix:///run/rex/server.sock`. Host labels, network addresses and `-S` are unsupported. Do not use a forwarded socket.
-- Headless mode needs Bash and GNU `timeout`. Tested with Claude Code 2.1.353, Codex 0.179.0 and Pi 1.10.0.
+- Headless mode needs Bash and GNU `timeout`. The hub uses the first GNU build among `gnutimeout`, `gtimeout` and `timeout` on `PATH`. On Ubuntu 25.10 and later, plain `timeout` is the uutils build, so install `gnu-coreutils` (it provides `gnutimeout`). On macOS, `brew install coreutils` provides `gtimeout`. Tested with Claude Code 2.1.353, Codex 0.179.0 and Pi 1.10.0.
 - Interactive agents that report their own status (OSC 7501): Claude Code 2.1.295+, Codex rust-v0.163.0+, Pi 1.1.0+. `cursor-agent` varies by build. Check `cursor-agent --version`.
 - Linux with `/proc`. List at least one harness under `global:` in `~/.shared-llm.yaml` and run `just update`. With `global: []`, a destination can get the skill but not the executable. To skip the copy, add `extensions/common/rexhub` to `exclude:`.
 - Do not run `rex skill setup`. It writes `~/.claude/settings.json` and `~/.codex/hooks.json`, which this kit and your dotfiles manage.
