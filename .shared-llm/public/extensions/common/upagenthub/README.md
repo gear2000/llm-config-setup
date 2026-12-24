@@ -2,7 +2,7 @@
 
 Use only in a trusted local worktree. Claude skips permission prompts. Codex bypasses approvals and its sandbox. Headless Pi runs with `--no-extensions --no-mcp --no-approve`. Visible Pi uses the normal TUI with the saved session file. A separate worktree does not restrict what a worker can access.
 
-The hub needs Linux with `/proc` and pidfds, `/bin/bash`, `/usr/bin/env`, GNU `timeout`, Python 3.10+, and an existing preview server with a normal interactive shell. Use the same provider profile in the pane and the caller. Do not type into the worker shell. While a person drives the visible agent, stop automation. Never run two writers on the conversation.
+The hub needs Linux with `/proc` and pidfds, `/bin/bash`, `/usr/bin/env`, GNU `timeout` (found as `gnutimeout`, `gtimeout` or `timeout`; see [RexHub](../../../../../docs/REXHUB.md#prerequisites)), Python 3.10+, and an existing preview server with a normal interactive shell. Use the same provider profile in the pane and the caller. Do not type into the worker shell. While a person drives the visible agent, stop automation. Never run two writers on the conversation.
 
 The kit deploys the CLI and its modules for any global harness. Dotfiles supply `herdr` on `PATH`. The server must report `0.9.5-preview.2026-12-05-47171967debc` or newer and protocol 22 or higher on `ping`. Protocol alone is not enough. To test another executable, set `UPAGENTHUB_HERDR_BIN` or pass `--herdr-bin` with its absolute path.
 

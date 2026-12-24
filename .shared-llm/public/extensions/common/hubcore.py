@@ -8,10 +8,12 @@ import math
 import os
 import re
 import secrets
+import shutil
 import subprocess
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -362,6 +364,31 @@ def check_options(worker: Worker) -> None:
             )
 
 
+@cache
+def gnu_timeout() -> str:
+    """Return a GNU coreutils `timeout`.
+
+    uutils `timeout` (Ubuntu's default since 25.10) exits 124 when the hub stops a
+    turn with TERM, which reads as a deadline. GNU exits 143.
+    """
+    for name in ("gnutimeout", "gtimeout", "timeout"):
+        path = shutil.which(name)
+        if not path:
+            continue
+        try:
+            version = subprocess.run(
+                [path, "--version"], capture_output=True, text=True, timeout=5
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if "GNU coreutils" in version.partition("\n")[0]:
+            return path
+    raise HubError(
+        "GNU timeout not found on PATH (tried gnutimeout, gtimeout, timeout). "
+        "Ubuntu: install gnu-coreutils for gnutimeout. macOS: brew install coreutils."
+    )
+
+
 def turn_command(worker: Worker, hub: str = "rexhub") -> list[str]:
     args = worker.agent_args
     sid = worker.session_id
@@ -409,7 +436,7 @@ def turn_command(worker: Worker, hub: str = "rexhub") -> list[str]:
             worker.session_file,
             *args,
         ]
-    return ["timeout", "--signal=TERM", "--kill-after=10s", str(worker.limit), *command]
+    return [gnu_timeout(), "--signal=TERM", "--kill-after=10s", str(worker.limit), *command]
 
 
 def verify_session(worker: Worker, *, strict: bool = False) -> None:
@@ -597,6 +624,7 @@ def record_exit(worker: Worker, events: TurnEvents, code: int) -> None:
 
 
 def prepare_turn(worker: Worker, prompt: str, limit: int | None, closeout: bool) -> str:
+    gnu_timeout()  # fail before the turn state changes
     worker.turn += 1
     worker.limit = limit or worker.limit
     worker.turn_pid = worker.exit_code = worker.turn_error = None
