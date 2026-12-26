@@ -25,7 +25,7 @@ project-local `.pi/skills/` only loads *after a project is "trusted"* — which 
 hides skills. Global dirs have no such gate.
 
 ```
-.shared-llm/layers ──compose──► classify each skill BY NAME
+.shared-llm/public/layers ──compose──► classify each skill BY NAME
                                         │
               ┌─────────────────────────┼──────────────────────────┐
             do-*                       cc-*                       common

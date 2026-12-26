@@ -806,7 +806,6 @@ def test_install_misc_script_installs_third_party_skills() -> None:
         "kunchenguid/quota-axi",
         "impeccable install",
         "--scope=global",
-        "plannotator.ai/install.sh",
         "unslop is NOT listed here",
     ]:
         assert needle in text, needle

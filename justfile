@@ -91,8 +91,8 @@ pi-extensions:
     @command -v pi >/dev/null || { echo "pi not found — skipping"; exit 0; }
     bash tools/install-pi-extensions.sh
 
-# Third-party skills this kit does not compose: Lavish, quota-axi, Impeccable,
-# Plannotator. unslop is kit-composed via `just update`, not this recipe.
+# Third-party skills this kit does not compose: Lavish, quota-axi,
+# Impeccable. unslop is kit-composed via `just update`, not this recipe.
 misc:
     bash tools/install-misc.sh
 

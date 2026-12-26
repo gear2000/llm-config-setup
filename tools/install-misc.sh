@@ -17,9 +17,6 @@ command -v npx >/dev/null 2>&1 || {
 	exit 1
 }
 
-echo "install-misc: Plannotator"
-curl -fsSL https://plannotator.ai/install.sh | bash
-
 echo "install-misc: Lavish (kunchenguid/lavish-axi)"
 npx -y skills add kunchenguid/lavish-axi --skill lavish
 

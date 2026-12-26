@@ -90,9 +90,8 @@ change was private-only.
   (`.claude/skills/`, `.claude/agents/`, `CLAUDE.md`, `AGENTS.md` as applicable).
   It never touches the public kit.
 - A **`common/`** (public) change: it already lives in the kit, so commit it in
-  the public `llm-config-setup` repo — but **only after** the content review
-  passes **and** an independent reviewer approves the diff (the kit is
-  world-readable; see the kit's `CLAUDE.md` pre-push rule). Then commit the
+  the public `llm-config-setup` repo after the content review passes (the kit
+  is world-readable; see the kit's `CLAUDE.md`). Then commit the
   recomposed outputs in each private repo that consumes the layer.
 
 ---
@@ -114,6 +113,5 @@ If the user wants a NEW skill or agent (not just an edit):
 ## Common mistakes to avoid
 
 - Never skip content review because a file is in `common/`. Read the content.
-- Never push the public kit without an independent proprietary-content review.
 - Do not edit composed outputs directly — always edit the layer source and rerun
   `just update`.

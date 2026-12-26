@@ -84,7 +84,7 @@ Destination writes (`just configure -d`, seeding `.shared-llm/this_repo/`) happe
 - `just configure -g <harnesses>` for global home skills/agents/runtime.
 - `just configure -d <repo> -l <harnesses>` for each destination (from SETUP-DESTINATION.md after the user accepts the file map).
 - `npm install -g @earendil-works/pi-coding-agent` then `just pi-extensions` (`tools/install-pi-extensions.sh`, manifest `.shared-llm/public/llm/pi/common/third-party-extensions.txt`) when `global` includes `pi`. If `just pi-extensions` prints `pi not found — skipping`, that is a failure: install Pi first and re-run.
-- `just misc` / `bash tools/install-misc.sh` — Lavish, quota-axi, Impeccable, Plannotator. Then re-apply [docs/SKILL-CUSTOMIZATIONS.md](docs/SKILL-CUSTOMIZATIONS.md) if Lavish was overwritten.
+- `just misc` / `bash tools/install-misc.sh` — Lavish, quota-axi, Impeccable. Then re-apply [docs/SKILL-CUSTOMIZATIONS.md](docs/SKILL-CUSTOMIZATIONS.md) if Lavish was overwritten.
 - `just descriptions` before update.
 - `just update` to build, then run it a second time to verify idempotence.
 
@@ -165,10 +165,9 @@ just misc
 
 `tools/install-misc.sh` runs:
 
-1. Plannotator — `curl -fsSL https://plannotator.ai/install.sh | bash`
-2. **Lavish** (Kun Chen, `kunchenguid/lavish-axi`) — `npx -y skills add kunchenguid/lavish-axi --skill lavish`
-3. **quota-axi** — `npx -y skills add kunchenguid/quota-axi --skill quota-axi -g`
-4. **Impeccable** — `npx -y impeccable install --providers=claude,codex,cursor,pi --scope=global` (user-global on purpose; do not project-install into this public checkout)
+1. **Lavish** (Kun Chen, `kunchenguid/lavish-axi`) — `npx -y skills add kunchenguid/lavish-axi --skill lavish`
+2. **quota-axi** — `npx -y skills add kunchenguid/quota-axi --skill quota-axi -g`
+3. **Impeccable** — `npx -y impeccable install --providers=claude,codex,cursor,pi --scope=global` (user-global on purpose; do not project-install into this public checkout)
 
 After Lavish, re-apply the ASCII-tree policy in [docs/SKILL-CUSTOMIZATIONS.md](docs/SKILL-CUSTOMIZATIONS.md) if the installer replaced `.claude/skills/lavish` or `.agents/skills/lavish`.
 

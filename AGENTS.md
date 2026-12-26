@@ -4,26 +4,13 @@ A portable starter kit for composing AI-assistant instruction files (`CLAUDE.md`
 
 ---
 
-# ⚠️ THIS IS A PUBLIC REPOSITORY — pre-push vetting is MANDATORY
+# ⚠️ THIS IS A PUBLIC REPOSITORY
 
-Everything pushed here is world-readable, permanently, and may be cached or indexed even after deletion. This kit was extracted from a private project and **deliberately stripped of everything proprietary**. Keeping it that way is a hard rule.
+Everything pushed here is world-readable, permanently. This kit was extracted from a private project and **deliberately stripped of everything proprietary**. Keeping it that way is a hard rule.
 
-## Before ANY push — no exceptions
+Nothing originating from any private or internal project may be transmitted: internal project, product, service or codename strings; internal infrastructure or tooling names; internal hostnames, URLs or endpoints; cloud account IDs, regions, resource names, credential paths, tokens or secrets; private design documents or implementation details, even paraphrased. Generic software-engineering practice is fine.
 
-1. **Vet the full diff for proprietary content.** Nothing originating from any private or internal project may be transmitted. This includes, but is not limited to:
-   - Internal/private **project, product, service, or codename** strings.
-   - Internal **infrastructure or tooling** names (CI systems, registries, schedulers, hosts).
-   - Internal **hostnames, URLs, endpoints**, or network/cluster details.
-   - **Cloud account IDs, regions, resource names**, credential paths, tokens, or secrets of any kind.
-   - Private **design documents, architecture, design criteria, data models, or implementation approach** — even paraphrased. Generic software-engineering practice is fine; anything that reveals how a specific private system is built is not.
-
-2. **An independent reviewer must PASS the change before it is pushed.** The reviewer is a human — or a separate agent that did **not** author the change — who reads the entire diff against the categories above and explicitly approves. An author vetting their own work does not count.
-
-3. **If anything proprietary is found: STOP.** Do not push. Remove it, re-stage, and re-review from step 1.
-
-**Never run `git push` here without a passing independent review.** When in doubt, do not push — ask a human.
-
-A Claude Code hook (`.claude/settings.json` → `PreToolUse` on `git commit`) runs this same check automatically on every commit as a first line of defense — see `.claude/hooks/proprietary-check.md`. It supplements, not replaces, the independent human/agent review required before push.
+Push freely. No hook or required review checks for this content; the human checks it, or asks an agent to. An adversarial review of a PR is a quality choice the human makes, never a gate on pushing.
 
 ---
 
@@ -44,5 +31,5 @@ The guiding principle: **things that can be decomposed into reusable layers are 
 - `just update` runs the full flow (copy → compose → link, plus global) across every destination in `~/.shared-llm.yaml`; `just test` runs the composer/flow suite. When the kit composes its own home skills and agents (`just global`), the staged outputs land in `examples/` (gitignored) and never overwrite this governance file. **Never treat “home skills lag this checkout” as a finding.** `just update` is assumed whenever this kit is used.
 - `just test` checks the composer and both worker hubs offline. Hire workers only through [`/rexhub`](docs/REXHUB.md) in local Rex or [`/upagenthub`](.shared-llm/public/extensions/common/upagenthub/README.md) in Herdr preview. Dotfiles supply `herdr` on `PATH` (version `0.9.5-preview.2026-12-05-47171967debc` or newer). See the [isolated drill](docs/UPAGENTHUB-DRILL.md).
 - The Pi runtime under `.shared-llm/public/llm/pi/common/` is **not** a compose input — its files are copied into `~/.shared-llm/generated/` and linked from there into `~/.pi/` by the global step of `just update` (the `just global` reconciler refreshes the generated copies, creates missing links, re-points drifted ones, and prunes links whose source was renamed or deleted), never concatenated into any output. The same reconciliation deploys root `herdr-config.toml` to `~/.config/herdr/config.toml` through a generated copy; it never overwrites a foreign destination. Edit those whole-file sources directly.
-- The engine is `tools/harness.py` — the ONE composer/reconciler, driven by the `justfile`. It lives only in this kit and is never copied into a destination (a per-repo copy used to drift and silently break Pi skill discovery). Install helpers in `tools/`: `install-pi-extensions.sh` (`just pi-extensions`), `install-misc.sh` (`just misc`: Lavish, Impeccable, quota-axi, Plannotator), `t3-setup.sh` (a person's own T3 Code server; `docs/T3-SETUP.md`). Keep behavior and docs in sync when you change them.
+- The engine is `tools/harness.py` — the ONE composer/reconciler, driven by the `justfile`. It lives only in this kit and is never copied into a destination (a per-repo copy used to drift and silently break Pi skill discovery). Install helpers in `tools/`: `install-pi-extensions.sh` (`just pi-extensions`), `install-misc.sh` (`just misc`: Lavish, Impeccable, quota-axi), `t3-setup.sh` (a person's own T3 Code server; `docs/T3-SETUP.md`). Keep behavior and docs in sync when you change them.
 - When adding a `this_repo` layer, follow the placeholder convention (`{{TOKEN}}` + `<!-- TODO(project): … -->`) and ship it as a `TEMPLATE.*` stub; see `SETUP-DESTINATION.md`.

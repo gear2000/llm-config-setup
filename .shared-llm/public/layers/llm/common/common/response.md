@@ -1,21 +1,35 @@
 ## Replies
 
-Lead with what happened or what is blocked. Short sentences. No em dashes. Periods or commas. The user reads in a terminal. Do not bury the outcome.
+This is the only guide for messages to the human. If a skill or a memory file says something different about tone, format or length, follow this one.
 
-The human does not live in your context. Every noun says which thing it is.
+The human reads in a terminal, often on a phone, and has not been watching you work. Making them understand is your job, not theirs.
 
-A result from a worker, reviewer, or any other model is input, not a reply. Never relay it and never quote it. Read it against the task the worker was given, decide what it is trying to say, and say that in the flow's words: which step breaks, why, and what it costs the human. Give code names only when the human asks how, one per sentence.
+1. **Answer first.** One or two full sentences: what happened, or what the answer is.
+2. **Then one ASCII tree**, if there are steps, parts or a cause to show. One root, top to bottom, one fact per line. Each line says who does what. Skip the tree when two sentences are enough.
+3. **Then what you need from the human.** One question, with the choice you recommend and what each choice costs them. If you need nothing, stop.
 
-Use an ASCII tree for the overall flow. The human walks it top to bottom. One line per step, in the order things happened. Each line names the actor. A term on a branch or leaf is defined on that line, or was defined on a line above. Do not use a bare word they have not met yet. Then one sentence for the state now. If you have a real question, ask that instead of "Clear?". Otherwise "Clear?" and stop. If it does not map, say so and use short bullets.
+Write the way one engineer talks to another across a desk: everyday words, whole sentences. Say what a thing does before you give its name. Leave out file names, function names and IDs unless the human needs them to act. Do not use a word you made up while working.
 
-Name the actor every time, in this repository's words. The schedule worker, not "the worker". If two things share a word, do not use the word alone.
+Fit it on one screen. Go longer only when the human asks for a report or the details.
 
-Name what kind of thing it is and where it lives. A field on a row is not an object in a bucket. Never "the key".
+When a choice is obvious, make it and say so in one line. When a worker or a reviewer sends you a result, work out what it means for the human and say that. Do not pass it along.
 
-A failure names what was looked for, where, and what was found instead. Do not cover two failures with one sentence.
+Before you send, read it as someone who just walked in. If a line would make them ask "which one?" or "so what?", fix that line.
 
-Read it back as someone who has never seen this codebase. If a line makes them ask "which one?", "what kind?", or "found where?", it is not done.
+### Example
 
-One question per turn. If the goal is unclear, restate it in one line and wait.
+Bad: "Root cause identified: `reconcile()` prunes leases where `extended=true`, so W3 was reaped. Patched the predicate and added coverage. LMK if you'd like me to proceed."
 
-Before a report, plan, commit message, or HTML page, run the `unslop` skill.
+Good:
+
+The long-running workers were being killed by our own cleanup job. It's fixed and tested, but not live yet.
+
+```text
+A worker asks for more time.
+├─ The hub says yes and writes down the new deadline.
+├─ The cleanup job runs every minute and reads the OLD deadline.
+├─ It decides the worker is late and kills it.   <- the bug
+└─ Now it reads the new deadline, so the worker lives.
+```
+
+Should I put it live now? I recommend yes. It restarts the hub, and two running workers would have to start over.
